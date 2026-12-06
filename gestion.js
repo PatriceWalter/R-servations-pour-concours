@@ -1,0 +1,61 @@
+'use strict';
+let adminSecret='',selectedEvent='emmanchement';
+const backLink='<a class="back" href="#">‹ Tous les concours</a>';
+async function service(url,opts={}){
+ if(!SETTINGS.endpoint)throw Error('Le service de réservation doit être connecté pour accéder à cette fonction.');
+ const r=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(35000),...opts});
+ if(!r.ok)throw Error('Service indisponible. Réessayez.');
+ const data=await r.json();if(!data.ok)throw Error(data.message||'La demande a échoué.');return data;
+}
+function adminCall(action,data={},key=adminSecret){
+ return service(SETTINGS.endpoint,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...data,action,key})});
+}
+async function listPage(k){
+ const e=EVENTS[k];
+ main.innerHTML=backLink+'<section class="panel"><p class="eyebrow">'+esc(e.date)+'</p><h1>'+esc(e.title)+'</h1><h2>Liste des inscrits</h2><p id="publicList" role="status">Chargement…</p><a href="#'+k+'">Consulter le concours</a></section>';
+ const box=document.querySelector('#publicList');
+ try{
+  const data=await service(SETTINGS.endpoint+'?list='+encodeURIComponent(k));
+  if(!Array.isArray(data.entries))throw Error('La liste est indisponible. Vérifiez la version du service.');
+  const n=data.entries.length;
+  box.innerHTML='<strong>'+n+' '+(e.team===2?'équipe':'inscrit')+(n>1?'s':'')+'</strong>';
+  const list=document.createElement('ol');for(const team of data.entries){const li=document.createElement('li');li.textContent=team.join(' et ');list.append(li)}box.append(list);
+ }catch(err){box.textContent=err.message}
+}
+function adminPage(){
+ main.innerHTML=backLink+'<section class="panel"><h1>Administration</h1><div id="adminContent"></div></section>';
+ const box=document.querySelector('#adminContent');
+ if(!SETTINGS.endpoint){box.textContent='Connectez le service Google des concours pour activer l’administration.';return}
+ if(!adminSecret){
+  box.innerHTML='<form id="login"><label>Mot de passe administrateur<input name="key" type="password" autocomplete="current-password" required></label><button>Se connecter</button><p role="status"></p></form>';
+  const f=box.querySelector('form');f.onsubmit=async ev=>{ev.preventDefault();const key=f.elements.key.value;const b=f.querySelector('button');b.disabled=true;try{const r=await adminCall('login',{},key);if(!r.admin)throw Error('Mettez à jour le service des concours.');if(!box.isConnected)return;adminSecret=key;adminPage()}catch(err){f.querySelector('p').textContent=err.message}finally{b.disabled=false}};return;
+ }
+ box.innerHTML='<button class="secondary" id="logout">Se déconnecter</button><label>Concours<select id="choose">'+Object.entries(EVENTS).map(([id,e])=>'<option value="'+id+'">'+esc(e.title)+'</option>').join('')+'</select></label><div id="eventAdmin"></div>';
+ const choose=box.querySelector('#choose');choose.value=selectedEvent;
+ box.querySelector('#logout').onclick=()=>{adminSecret='';adminPage()};
+ choose.onchange=()=>{selectedEvent=choose.value;renderAdminEvent()};renderAdminEvent();
+}
+async function renderAdminEvent(){
+ const k=selectedEvent,e=EVENTS[k],area=document.querySelector('#eventAdmin');
+ const frame=document.createElement('section');area.replaceChildren(frame);frame.textContent='Chargement…';
+ try{
+ const data=await service(SETTINGS.endpoint);
+ const state=data.events?.[k];if(!state||typeof state.full!=='boolean')throw Error('Mettez à jour Code.gs puis exécutez installer().');
+ capacity=data.events;
+ frame.innerHTML='<p><strong>'+esc(availability(k))+'</strong></p><button class="secondary" id="toggle">'+(state.full?'Retirer la mention « Complet »':'Marquer complet')+'</button> <a href="#liste/'+k+'">Voir la liste publique</a><p role="status" id="toggleMsg"></p><form id="manual"><h2>Ajouter une inscription</h2>'+Array.from({length:e.team},(_,i)=>'<fieldset><legend>Pêcheur '+(i+1)+'</legend><div class="grid"><label>Nom<input name="nom'+i+'" required maxlength="160"></label><label>Prénom<input name="prenom'+i+'" required maxlength="160"></label><label>Mobile (facultatif)<input type="tel" name="tel'+i+'" maxlength="25"></label><label>E-mail (facultatif)<input type="email" name="mail'+i+'" maxlength="160"></label></div></fieldset>').join('')+
+ '<fieldset><legend>Repas en supplément</legend>'+e.meals.map(([name,price],i)=>'<label class="meal"><span>'+esc(name)+' · '+euros(price)+'</span><input type="number" min="0" max="99" step="1" value="0" name="meal'+i+'" required></label>').join('')+'</fieldset><div class="grid"><label>Paiement<select name="payment"><option>À préciser</option><option>Chèque</option><option>Virement</option></select></label><label>Statut<select name="status"><option>À vérifier</option><option>Confirmée</option></select></label></div><p>Total <strong id="manualTotal"></strong></p><button>Ajouter à la liste</button><p role="status" id="manualMsg"></p></form>';
+ const toggle=frame.querySelector('#toggle');
+ toggle.onclick=async()=>{toggle.disabled=true;try{await adminCall('full',{event:k,full:!state.full});state.full=!state.full;capacity[k]=state;toggle.textContent=state.full?'Retirer la mention « Complet »':'Marquer complet';frame.querySelector('p strong').textContent=availability(k);frame.querySelector('#toggleMsg').textContent='Modification enregistrée.'}catch(err){frame.querySelector('#toggleMsg').textContent=err.message}finally{toggle.disabled=false}};
+ const f=frame.querySelector('#manual');const quantities=()=>e.meals.map((_,i)=>Number(f.elements['meal'+i].value));
+ function update(){frame.querySelector('#manualTotal').textContent=euros(totalCents(e,quantities()))}f.oninput=update;update();
+ let attempt=null;
+ f.onsubmit=async ev=>{ev.preventDefault();const b=f.querySelector('button');if(b.disabled)return;
+ const people=Array.from({length:e.team},(_,i)=>Object.fromEntries(['nom','prenom','tel','mail'].map(key=>[key,f.elements[key+i].value.trim()])));
+ const d={event:k,people,meals:quantities(),payment:f.elements.payment.value,status:f.elements.status.value,date:today()};const signature=JSON.stringify(d);
+ if(!attempt||attempt.signature!==signature)attempt={signature,id:'A27-'+crypto.randomUUID().replaceAll('-','').slice(-16).toUpperCase()};
+ b.disabled=true;const msg=frame.querySelector('#manualMsg');msg.textContent='Enregistrement…';
+ try{const r=await adminCall('manual',{...d,id:attempt.id});if(r.id!==attempt.id)throw Error('Enregistrement non confirmé.');msg.textContent='Inscription ajoutée : '+people.map(p=>p.prenom+' '+p.nom).join(' et ')+'. Référence '+r.id+'.';f.reset();update();attempt=null;
+ const latest=await service(SETTINGS.endpoint).catch(()=>null);if(latest?.events&&frame.isConnected){capacity=latest.events;Object.assign(state,capacity[k]);frame.querySelector('p strong').textContent=availability(k)}
+ }catch(err){msg.textContent=err.message}finally{b.disabled=false}};
+ }catch(err){frame.textContent=err.message}
+}
