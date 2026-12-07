@@ -25,10 +25,10 @@ async function listPage(k){
 function adminPage(){
  main.innerHTML=backLink+'<section class="panel"><h1>Administration</h1><div id="adminContent"></div></section>';
  const box=document.querySelector('#adminContent');
- if(!SETTINGS.endpoint){box.textContent='Connectez le service Google des concours pour activer l’administration.';return}
+ if(!SETTINGS.endpoint){box.textContent='Connexion au classeur à configurer. Dans le Google Sheets des concours, ouvrez le menu Concours puis Télécharger config.js pour le site. Publiez ce fichier sur GitHub.';return}
  if(!adminSecret){
   box.innerHTML='<form id="login"><label>Mot de passe administrateur<input name="key" type="password" autocomplete="current-password" required></label><button>Se connecter</button><p role="status"></p></form>';
-  const f=box.querySelector('form');f.onsubmit=async ev=>{ev.preventDefault();const key=f.elements.key.value;const b=f.querySelector('button');b.disabled=true;try{const r=await adminCall('login',{},key);if(!r.admin)throw Error('Mettez à jour le service des concours.');if(!box.isConnected)return;adminSecret=key;adminPage()}catch(err){f.querySelector('p').textContent=err.message}finally{b.disabled=false}};return;
+  const f=box.querySelector('form');f.onsubmit=async ev=>{ev.preventDefault();const key=f.elements.key.value;const b=f.querySelector('button');b.disabled=true;try{const r=await adminCall('login',{},key);if(!r.admin)throw Error('Mettez à jour le service des concours.');if(!box.isConnected)return;await refreshCatalog();if(!box.isConnected)return;adminSecret=key;adminPage()}catch(err){f.querySelector('p').textContent=err.message}finally{b.disabled=false}};return;
  }
  box.innerHTML='<button class="secondary" id="logout">Se déconnecter</button><label>Concours<select id="choose">'+Object.entries(EVENTS).map(([id,e])=>'<option value="'+id+'">'+esc(e.title)+'</option>').join('')+'</select></label><div id="eventAdmin"></div>';
  eventEditor(box);
@@ -43,13 +43,11 @@ async function renderAdminEvent(){
  const data=await service(SETTINGS.endpoint);
  const state=data.events?.[k];if(!state||typeof state.full!=='boolean')throw Error('Mettez à jour Code.gs puis exécutez installer().');
  capacity=data.events;
- frame.innerHTML='<p><strong>'+esc(availability(k))+'</strong></p><button class="secondary" id="toggle">'+(state.full?'Retirer la mention « Complet »':'Marquer complet')+'</button> <a href="#liste/'+k+'">Voir la liste publique</a><p role="status" id="toggleMsg"></p><form id="manual"><h2>Ajouter une inscription</h2>'+Array.from({length:e.team},(_,i)=>'<fieldset><legend>Pêcheur '+(i+1)+'</legend><div class="grid"><label>Nom<input name="nom'+i+'" required maxlength="160"></label><label>Prénom<input name="prenom'+i+'" required maxlength="160"></label><label>Mobile (facultatif)<input type="tel" name="tel'+i+'" maxlength="25"></label><label>E-mail (facultatif)<input type="email" name="mail'+i+'" maxlength="160"></label></div></fieldset>').join('')+
+ frame.innerHTML='<p><strong id="eventAvailability">'+esc(availability(k))+'</strong></p><button class="secondary" id="toggle">'+(state.full?'Retirer la mention « Complet »':'Marquer complet')+'</button> <a href="#liste/'+k+'">Voir la liste publique</a><p role="status" id="toggleMsg"></p><form id="manual"><h2>Ajouter une inscription</h2>'+Array.from({length:e.team},(_,i)=>'<fieldset><legend>Pêcheur '+(i+1)+'</legend><div class="grid"><label>Nom<input name="nom'+i+'" required maxlength="160"></label><label>Prénom<input name="prenom'+i+'" required maxlength="160"></label><label>Mobile (facultatif)<input type="tel" name="tel'+i+'" maxlength="25"></label><label>E-mail (facultatif)<input type="email" name="mail'+i+'" maxlength="160"></label></div></fieldset>').join('')+
  '<fieldset><legend>Repas en supplément</legend>'+e.meals.map(([name,price],i)=>'<label class="meal"><span>'+esc(name)+' · '+euros(price)+'</span><input type="number" min="0" max="99" step="1" value="0" name="meal'+i+'" required></label>').join('')+'</fieldset><div class="grid"><label>Paiement<select name="payment"><option>À préciser</option><option>Chèque</option><option>Virement</option></select></label><label>Statut<select name="status"><option>À vérifier</option><option>Confirmée</option></select></label></div><p>Total <strong id="manualTotal"></strong></p><button>Ajouter à la liste</button><p role="status" id="manualMsg"></p></form>';
- const controls=document.createElement('div');controls.className='panel';controls.innerHTML='<label>Format du concours<select><option value="1">Individuel</option><option value="2">En américaine</option></select></label><button class="secondary">Enregistrer le format</button><p role="status"></p>';
- frame.prepend(controls);controls.querySelector('select').value=String(e.team);
- const save=controls.querySelector('button');save.onclick=async()=>{save.disabled=true;const msg=controls.querySelector('p');try{await adminCall('format',{event:k,team:Number(controls.querySelector('select').value)});await refreshCatalog();await renderAdminEvent()}catch(err){msg.textContent=err.message}finally{save.disabled=false}};
+ editSettings(frame,k,e,state);
  const toggle=frame.querySelector('#toggle');
- toggle.onclick=async()=>{toggle.disabled=true;try{await adminCall('full',{event:k,full:!state.full});state.full=!state.full;capacity[k]=state;toggle.textContent=state.full?'Retirer la mention « Complet »':'Marquer complet';frame.querySelector('p strong').textContent=availability(k);frame.querySelector('#toggleMsg').textContent='Modification enregistrée.'}catch(err){frame.querySelector('#toggleMsg').textContent=err.message}finally{toggle.disabled=false}};
+ toggle.onclick=async()=>{toggle.disabled=true;try{await adminCall('full',{event:k,full:!state.full});state.full=!state.full;capacity[k]=state;toggle.textContent=state.full?'Retirer la mention « Complet »':'Marquer complet';frame.querySelector('#eventAvailability').textContent=availability(k);frame.querySelector('#toggleMsg').textContent='Modification enregistrée.'}catch(err){frame.querySelector('#toggleMsg').textContent=err.message}finally{toggle.disabled=false}};
  const f=frame.querySelector('#manual');const quantities=()=>e.meals.map((_,i)=>Number(f.elements['meal'+i].value));
  function update(){frame.querySelector('#manualTotal').textContent=euros(totalCents(e,quantities()))}f.oninput=update;update();
  let attempt=null;
@@ -59,7 +57,7 @@ async function renderAdminEvent(){
  if(!attempt||attempt.signature!==signature)attempt={signature,id:'A27-'+crypto.randomUUID().replaceAll('-','').slice(-16).toUpperCase()};
  b.disabled=true;const msg=frame.querySelector('#manualMsg');msg.textContent='Enregistrement…';
  try{const r=await adminCall('manual',{...d,id:attempt.id});if(r.id!==attempt.id)throw Error('Enregistrement non confirmé.');msg.textContent='Inscription ajoutée : '+people.map(p=>p.prenom+' '+p.nom).join(' et ')+'. Référence '+r.id+'.';f.reset();update();attempt=null;
- const latest=await service(SETTINGS.endpoint).catch(()=>null);if(latest?.events&&frame.isConnected){capacity=latest.events;Object.assign(state,capacity[k]);frame.querySelector('p strong').textContent=availability(k)}
+ const latest=await service(SETTINGS.endpoint).catch(()=>null);if(latest?.events&&frame.isConnected){capacity=latest.events;Object.assign(state,capacity[k]);frame.querySelector('#eventAvailability').textContent=availability(k)}
  }catch(err){msg.textContent=err.message}finally{b.disabled=false}};
  }catch(err){frame.textContent=err.message}
 }
@@ -83,5 +81,39 @@ function eventEditor(box){
 async function refreshCatalog(){
  const data=await service(SETTINGS.endpoint);
  if(!data.catalog)throw Error('La nouvelle version du service doit être déployée.');
- Object.assign(EVENTS,data.catalog);capacity=data.events;return data;
+ Object.assign(EVENTS,data.catalog);capacity=data.events;catalogReady=true;return data;
+}
+
+function editSettings(frame,k,e,state){
+ const form=document.createElement('form');form.className='panel';
+ form.innerHTML=`<h2>Modifier le concours</h2><div class="grid">
+ <label>Nom du concours<input name="title" maxlength="100" required></label>
+ <label>Lieu<input name="place" maxlength="160" required></label>
+ <label>Date ou période affichée<input name="date" maxlength="100" required></label>
+ <label>Format<select name="team"><option value="1">Individuel</option><option value="2">En américaine</option></select></label>
+ <label>Tarif par inscription (€)<input name="price" type="number" step="0.01" min="0" max="100000" required></label>
+ <label>Places disponibles au total (vide pour illimité)<input name="quota" type="number" min="0" max="10000"></label>
+ <label class="wide">Accueil et tirage<input name="start" maxlength="250"></label>
+ <label class="wide">Programme et horaires<textarea name="hours" maxlength="1500"></textarea></label>
+ <label class="wide">Texte du règlement<textarea name="rulesText" maxlength="8000"></textarea></label>
+ </div><label class="check"><input type="checkbox" name="opened"> Ouvrir les inscriptions en ligne</label>
+ <button>Enregistrer les modifications</button><p role="status"></p>`;
+ frame.prepend(form);
+ const fields=form.elements;
+ for(const name of ['title','place','date','start','hours','rulesText'])fields[name].value=e[name]||'';
+ fields.rulesText.required=e.rules==='texte';
+ if(e.rules!=='texte')fields.rulesText.placeholder='Laissez vide pour utiliser le PDF du concours.';
+ fields.team.value=String(e.team);fields.price.value=e.base/100;fields.quota.value=state.quota??'';fields.opened.checked=state.opened;
+ form.onsubmit=async ev=>{
+  ev.preventDefault();const button=form.querySelector('button'),msg=form.querySelector('[role=status]');
+  if(button.disabled)return;button.disabled=true;
+  const details=Object.fromEntries(new FormData(form));
+  details.team=Number(fields.team.value);details.base=Math.round(Number(fields.price.value)*100);
+  details.quota=fields.quota.value===''?'':Number(fields.quota.value);details.opened=fields.opened.checked;
+  try{
+   await adminCall('edit',{event:k,version:e.version,details});
+   await refreshCatalog();
+   if(form.isConnected){await renderAdminEvent();const note=document.createElement('p');note.setAttribute('role','status');note.textContent='Modifications enregistrées.';if(selectedEvent===k){document.querySelector('#eventAdmin')?.prepend(note);const option=document.querySelector('#choose')?.selectedOptions[0];if(option)option.textContent=EVENTS[k].title}}
+  }catch(err){msg.textContent=err.message}finally{button.disabled=false}
+ };
 }

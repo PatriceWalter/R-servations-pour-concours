@@ -39,11 +39,9 @@ function installer(){
  dir.getDataRange().getValues().slice(1).forEach((r,i)=>{
   const e=definition(r);if(!e)return;const sh=prepareTab(book,dir,i+2,r,e);
   if(r[7]!==true){
-    const refs=new Set(sh.getDataRange().getValues().slice(1).map(x=>x[0]));
-    const all=legacy.filter(x=>x[2]===r[0]&&!refs.has(x[0]));
-    if(all.length){
-     const rows=all.map(x=>indices(e.team).map(c=>typeof x[c]==='string'&&x[c]!==''?literal(x[c]):x[c]));
-     sh.getRange(sh.getLastRow()+1,1,rows.length,rows[0].length).setValues(rows);
+    const rows = lignesAMigrer(legacy, r[0], e.team, sh);
+    if (rows.length > 0) {
+      sh.getRange(sh.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
     }
     SpreadsheetApp.flush();dir.getRange(i+2,8).setValue(true);
   }
@@ -52,6 +50,26 @@ function installer(){
  });
  if(old)old.hideSheet();
  }finally{lock.releaseLock()}
+}
+function lignesAMigrer(anciennes, concours, format, feuille) {
+  const presentes = feuille.getDataRange().getValues();
+  const references = new Set();
+  for (let i = 1; i < presentes.length; i++) {
+    references.add(presentes[i][0]);
+  }
+  const colonnes = indices(format);
+  const resultat = [];
+  for (const dossier of anciennes) {
+    if (dossier[2] !== concours || references.has(dossier[0])) continue;
+    const ligne = [];
+    for (const colonne of colonnes) {
+      let valeur = dossier[colonne];
+      if (typeof valeur === 'string' && valeur !== '') valeur = literal(valeur);
+      ligne.push(valeur);
+    }
+    resultat.push(ligne);
+  }
+  return resultat;
 }
 function indices(team){
  const columns=[0,1,4,5,6,7,8,9,10,11];
@@ -89,7 +107,7 @@ function readRows(sh,id,e){
 }
 function makeEvent(book,dir,rows,d){
  const v=d.details||{};
- if(!/^evt-[a-f0-9]{16}$/.test(d.event)||!okString(v.title,100)||!okString(v.place,160)||!okString(v.rulesText,8000)||!/^\d{4}-\d{2}-\d{2}$/.test(v.day)||!Number.isFinite(Date.parse(v.day))||new Date(v.day).toISOString().slice(0,10)!==v.day||![1,2].includes(v.team)||!Number.isSafeInteger(v.base)||v.base<0||v.base>10000000||!Number.isInteger(v.quota)||v.quota<1||v.quota>10000||typeof v.hours!=='string'||v.hours.length>1500)return response({ok:false,message:'Vérifiez les informations du concours.'});
+ if(!/^evt-[a-f0-9]{16}$/.test(d.event)||!okString(v.title,100)||!okString(v.place,160)||!validText(v.rulesText,8000)||!v.rulesText.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(v.day)||!Number.isFinite(Date.parse(v.day))||new Date(v.day).toISOString().slice(0,10)!==v.day||![1,2].includes(v.team)||!Number.isSafeInteger(v.base)||v.base<0||v.base>10000000||!Number.isInteger(v.quota)||v.quota<1||v.quota>10000||typeof v.hours!=='string'||v.hours.length>1500)return response({ok:false,message:'Vérifiez les informations du concours.'});
  let idx=rows.findIndex(r=>r[0]===d.event);
  if(idx<0){
  const e={title:v.title.trim(),place:v.place.trim(),date:v.day.split('-').reverse().join('/'),team:v.team,format:v.team===2?'En américaine':'Individuel',base:v.base,hours:v.hours,start:'',rules:'texte',rulesText:v.rulesText,version:d.event+'-1',meals:[]};
@@ -119,7 +137,7 @@ function doPost(event){
  if(!event.postData||event.postData.contents.length>20000)return response({ok:false,message:'Demande trop volumineuse.'});
  const d=JSON.parse(event.postData.contents),manual=d.action==='manual',toggle=d.action==='full';
  if(d.action){
-   if(!['manual','full','login','create','format'].includes(d.action))return response({ok:false,message:'Action inconnue.'});
+   if(!['manual','full','login','create','format','edit'].includes(d.action))return response({ok:false,message:'Action inconnue.'});
    const secret=PropertiesService.getScriptProperties().getProperty('ADMIN_CONCOURS');
    if(!secret||typeof d.key!=='string'||d.key!==secret)return response({ok:false,message:'Accès administrateur refusé.'});
    if(d.action==='login')return response({ok:true,admin:true});
@@ -132,6 +150,7 @@ function doPost(event){
  if(idx<1)return response({ok:false,message:'Concours inconnu.'});
  const rule=directory[idx],e=definition(rule),sheet=sheetFor(book,rule);
  if(!sheet||rule[6]===''||rule[6]==null)return response({ok:false,message:'Lancez installer dans le classeur.'});
+ if(d.action==='edit')return editEvent(dir,idx+1,rule,e,sheet,d);
  if(d.action==='format'){
   if(![1,2].includes(d.team)||sheet.getLastRow()>1)return response({ok:false,message:'Le format peut être modifié avant la première inscription.'});
   e.team=d.team;e.format=d.team===2?'En américaine':'Individuel';layout(sheet,e.team);
@@ -184,7 +203,7 @@ function doGet(request){
   const e=definition(r),sh=sheetFor(book,r);if(!e||r[6]===''||r[6]==null||!sh)continue;
   const active=readRows(sh,r[0],e).filter(x=>x[4]!=='Annulée');
   if(id)return response({ok:true,entries:active.map(x=>[publicName(x[6],x[5]),publicName(x[13],x[12])].filter(Boolean))});
-  catalog[r[0]]=e;events[r[0]]={opened:r[3]===true,full:r[4]===true,free:r[2]===''?null:Math.max(0,Number(r[2])-active.length)};
+  catalog[r[0]]=e;events[r[0]]={opened:r[3]===true,full:r[4]===true,quota:r[2]===''?null:r[2],free:r[2]===''?null:Math.max(0,Number(r[2])-active.length)};
  }
  if(id)return response({ok:false,message:'Concours inconnu.'});
  return response({ok:true,catalog,events});
@@ -192,7 +211,7 @@ function doGet(request){
 }
 
 function onOpen(){
- SpreadsheetApp.getUi().createMenu('Concours').addItem('Définir le mot de passe Admin','choisirMotDePasse').addToUi();
+ SpreadsheetApp.getUi().createMenu('Concours').addItem('Définir le mot de passe Admin','choisirMotDePasse').addItem('Télécharger config.js pour le site','telechargerConfiguration').addToUi();
 }
 function choisirMotDePasse(){
  const ui=SpreadsheetApp.getUi();
@@ -202,4 +221,39 @@ function choisirMotDePasse(){
  if(!value){ui.alert('Saisissez un mot de passe.');return}
  PropertiesService.getScriptProperties().setProperty('ADMIN_CONCOURS',value);
  ui.alert('Mot de passe enregistré.');
+}
+
+function validText(value,max){
+ return typeof value==='string' && value.length<=max && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(value);
+}
+function editEvent(directory,line,row,previous,sheet,request){
+ const v=request.details||{};
+ if(previous.version!==request.version)return response({ok:false,message:'Ce concours a changé. Rechargez la page.'});
+ if(!okString(v.title,100)||!okString(v.place,160)||!okString(v.date,100)||
+    !validText(v.start,250)||!validText(v.hours,1500)||!validText(v.rulesText,8000)||
+    (previous.rules==='texte'&&!v.rulesText.trim())||![1,2].includes(v.team)||
+    !Number.isSafeInteger(v.base)||v.base<0||v.base>10000000||
+    (v.quota!==''&&(!Number.isInteger(v.quota)||v.quota<0||v.quota>10000))||typeof v.opened!=='boolean'){
+  return response({ok:false,message:'Vérifiez les champs du concours.'});
+ }
+ if(v.team!==previous.team&&sheet.getLastRow()>1){
+  return response({ok:false,message:'Ce concours a déjà des inscriptions. Gardez son format pour enregistrer les autres modifications.'});
+ }
+ const next={...previous,title:v.title.trim(),place:v.place.trim(),date:v.date.trim(),start:v.start.trim(),
+  hours:v.hours.trim(),base:v.base,team:v.team,format:v.team===previous.team?previous.format:(v.team===2?'En américaine':'Individuel'),
+  rulesText:v.rulesText.trim(),version:Utilities.getUuid()};
+ if(v.team!==previous.team)layout(sheet,v.team);
+ directory.getRange(line,2,1,5).setValues([[literal(next.title),v.quota,v.opened,row[4]===true,JSON.stringify(next)]]);
+ SpreadsheetApp.flush();return response({ok:true});
+}
+function telechargerConfiguration(){
+ const ui=SpreadsheetApp.getUi();
+ const url=ScriptApp.getService().getUrl();
+ if(!url||!/^https:\/\/script\.google\.com\/(?:a\/[^/]+\/)?macros\/s\/[\w-]+\/exec$/.test(url)){
+  ui.alert('Déployez d’abord ce projet de concours comme application Web, puis rouvrez ce menu.');return;
+ }
+ const settings={endpoint:url,openRules:SETTINGS.openRules,openVersion:SETTINGS.openVersion};
+ const file='const SETTINGS = '+JSON.stringify(settings,null,2)+';';
+ const html='<p>Publiez ce fichier à la racine du site GitHub, à la place du fichier config.js.</p><p><a download="config.js" href="data:text/javascript;charset=utf-8,'+encodeURIComponent(file).replace(/"/g,'%22')+'">Télécharger config.js</a></p>';
+ ui.showModalDialog(HtmlService.createHtmlOutput(html).setWidth(380).setHeight(145),'Connexion au classeur des concours');
 }

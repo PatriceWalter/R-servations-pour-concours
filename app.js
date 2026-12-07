@@ -38,6 +38,7 @@ function formView(k){
 }
 function route(){
  if(busy)return;
+ if(location.hash!=="#administration" && SETTINGS.endpoint && !catalogReady){showLoading();return}
  const k=location.hash.slice(1);activeKey=Object.hasOwn(EVENTS,k)?k:'';
  if(oldUrl){URL.revokeObjectURL(oldUrl);oldUrl=''}current=null;
  if(k==='administration')adminPage();else if(k.startsWith('liste/')&&Object.hasOwn(EVENTS,k.slice(6)))listPage(k.slice(6));else if(activeKey)formView(activeKey);else home();window.scrollTo(0,0);
@@ -80,11 +81,17 @@ async function submit(event){
  }catch(error){msg.textContent='Demande non confirmée. '+(error.message||'Vérifiez votre connexion.')+' Vous pouvez réessayer depuis ce formulaire.'}
  finally{busy=false;btn.disabled=false;if(location.hash.slice(1)!==activeKey)route()}
 }
-async function startSite(){
- if(SETTINGS.endpoint){
- main.textContent='Chargement des concours…';
- try{await refreshCatalog()}catch(err){main.innerHTML='<section class="panel"><h2>Concours indisponibles</h2><p>'+esc(err.message)+'</p><button id="retry">Réessayer</button></section>';document.querySelector('#retry').onclick=startSite;return}
- }
- window.addEventListener('hashchange',route);route();
+let catalogReady=false, loadError='';
+function showLoading(){
+ if(!loadError){main.textContent='Chargement des concours…';return}
+ main.innerHTML='<section class="panel"><h2>Concours indisponibles</h2><p>'+esc(loadError)+'</p><button id="retry">Réessayer</button></section>';
+ document.querySelector('#retry').onclick=startSite;
 }
+async function startSite(){
+ loadError='';route();
+ if(!SETTINGS.endpoint)return;
+ try{await refreshCatalog()}catch(err){loadError=err.message}
+ if(location.hash!=='#administration')route();
+}
+window.addEventListener('hashchange',route);
 startSite();
