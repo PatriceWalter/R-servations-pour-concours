@@ -23,13 +23,41 @@ async function listPage(k){
  }catch(err){box.textContent=err.message}
 }
 function adminPage(){
+ if(!adminSecret){
+  main.innerHTML=backLink+
+   '<section class="panel" style="max-width:27rem;margin:clamp(1.5rem,7vh,5rem) auto">' +
+   '<p class="eyebrow">AAPPMA Gundershoffen</p><h1 style="font-size:2rem">Espace administrateur</h1>' +
+   '<form id="login"><label>Mot de passe<input name="key" type="password" autocomplete="current-password" required></label>' +
+   '<button type="submit">Se connecter</button><p role="status" aria-live="polite"></p></form></section>';
+  const form=main.querySelector('#login');
+  const input=form.elements.key;
+  input.focus();
+  form.onsubmit=async ev=>{
+   ev.preventDefault();
+   const button=form.querySelector('button'),status=form.querySelector('[role=status]');
+   if(button.disabled)return;
+   if(!SETTINGS.endpoint){
+    status.textContent='Connexion impossible pour le moment. Le site doit être relié au classeur des concours.';
+    return;
+   }
+   button.disabled=true;status.textContent='Connexion en cours…';
+   const key=input.value;
+   try{
+    const reply=await adminCall('login',{},key);
+    if(reply.admin!==true)throw Error('Connexion refusée.');
+    if(!form.isConnected)return;
+    await refreshCatalog();
+    if(!form.isConnected)return;
+    adminSecret=key;adminPage();
+   }catch(err){
+    status.textContent=err.message;
+    input.select();
+   }finally{button.disabled=false}
+  };
+  return;
+ }
  main.innerHTML=backLink+'<section class="panel"><h1>Administration</h1><div id="adminContent"></div></section>';
  const box=document.querySelector('#adminContent');
- if(!SETTINGS.endpoint){box.textContent='Connexion au classeur à configurer. Dans le Google Sheets des concours, ouvrez le menu Concours puis Télécharger config.js pour le site. Publiez ce fichier sur GitHub.';return}
- if(!adminSecret){
-  box.innerHTML='<form id="login"><label>Mot de passe administrateur<input name="key" type="password" autocomplete="current-password" required></label><button>Se connecter</button><p role="status"></p></form>';
-  const f=box.querySelector('form');f.onsubmit=async ev=>{ev.preventDefault();const key=f.elements.key.value;const b=f.querySelector('button');b.disabled=true;try{const r=await adminCall('login',{},key);if(!r.admin)throw Error('Mettez à jour le service des concours.');if(!box.isConnected)return;await refreshCatalog();if(!box.isConnected)return;adminSecret=key;adminPage()}catch(err){f.querySelector('p').textContent=err.message}finally{b.disabled=false}};return;
- }
  box.innerHTML='<button class="secondary" id="logout">Se déconnecter</button><label>Concours<select id="choose">'+Object.entries(EVENTS).map(([id,e])=>'<option value="'+id+'">'+esc(e.title)+'</option>').join('')+'</select></label><div id="eventAdmin"></div>';
  eventEditor(box);
  const choose=box.querySelector('#choose');choose.value=selectedEvent;
