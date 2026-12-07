@@ -1,15 +1,18 @@
 'use strict';
 let adminSecret='',selectedEvent='emmanchement';
 const backLink='<a class="back" href="#">‹ Tous les concours</a>';
+
 async function service(url,opts={}){
  if(!SETTINGS.endpoint)throw Error('Le service de réservation doit être connecté pour accéder à cette fonction.');
  const r=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(35000),...opts});
  if(!r.ok)throw Error('Service indisponible. Réessayez.');
  const data=await r.json();if(!data.ok)throw Error(data.message||'La demande a échoué.');return data;
 }
+
 function adminCall(action,data={},key=adminSecret){
  return service(SETTINGS.endpoint,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...data,action,key})});
 }
+
 async function listPage(k){
  const e=EVENTS[k];
  main.innerHTML=backLink+'<section class="panel"><p class="eyebrow">'+esc(e.date)+'</p><h1>'+esc(e.title)+'</h1><h2>Liste des inscrits</h2><p id="publicList" role="status">Chargement…</p><a href="#'+k+'">Consulter le concours</a></section>';
@@ -22,6 +25,7 @@ async function listPage(k){
   const list=document.createElement('ol');for(const team of data.entries){const li=document.createElement('li');li.textContent=team.join(' et ');list.append(li)}box.append(list);
  }catch(err){box.textContent=err.message}
 }
+
 function adminPage(){
  if(!adminSecret){
   main.innerHTML=backLink+
@@ -64,6 +68,7 @@ function adminPage(){
  box.querySelector('#logout').onclick=()=>{adminSecret='';adminPage()};
  choose.onchange=()=>{selectedEvent=choose.value;renderAdminEvent()};renderAdminEvent();
 }
+
 async function renderAdminEvent(){
  const k=selectedEvent,e=EVENTS[k],area=document.querySelector('#eventAdmin');
  const frame=document.createElement('section');area.replaceChildren(frame);frame.textContent='Chargement…';
@@ -89,6 +94,7 @@ async function renderAdminEvent(){
  }catch(err){msg.textContent=err.message}finally{b.disabled=false}};
  }catch(err){frame.textContent=err.message}
 }
+
 function eventEditor(box){
  const panel=document.createElement('details');panel.className='panel';
  panel.innerHTML='<summary>Ajouter un événement</summary><form><div class="grid"><label>Nom du concours<input name="title" maxlength="100" required></label><label>Lieu<input name="place" maxlength="160" required></label><label>Date de début<input name="day" type="date" required></label><label>Format<select name="team"><option value="1">Individuel · 1 pêcheur</option><option value="2">En américaine · 2 pêcheurs</option></select></label><label>Tarif par inscription (€)<input type="number" name="price" min="0" max="100000" step="0.01" required></label><label>Places (personnes ou équipes)<input name="quota" type="number" min="1" max="10000" required></label><label class="wide">Programme et horaires<textarea name="hours" maxlength="1500"></textarea></label><label class="wide">Règlement à lire et accepter<textarea name="rulesText" maxlength="8000" required></textarea></label></div><button>Créer et ouvrir les réservations</button><p role="status"></p></form>';
@@ -106,6 +112,7 @@ function eventEditor(box){
   }catch(err){msg.textContent=err.message}finally{button.disabled=false}
  };
 }
+
 async function refreshCatalog(){
  const data=await service(SETTINGS.endpoint);
  if(!data.catalog)throw Error('La nouvelle version du service doit être déployée.');
