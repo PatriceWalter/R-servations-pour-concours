@@ -19,34 +19,93 @@ const EVENTS = {
   open:{title:'Festi’Pêche Open en américaine',place:'Grand étang et carpodrome de la Breitmatt',format:'Équipe de 2',team:2,short:'25 SEPT',date:'Les 25 et 26 septembre 2027',signDate:'2027-09-26',base:16000,start:'Samedi · Accueil à 5 h 45 et tirage à 6 h 15 au plus tard',hours:'Emmanchement et/ou feeder. Chaque équipe change d’étang le dimanche. Pêche de 8 h à 12 h et de 14 h à 18 h. Repas du samedi midi et du dimanche midi, café et dessert inclus. Inscription non remboursable. Samedi soir, tartes flambées ouvertes à tous, sur place ou à emporter. Une inscription couvre les deux pêcheurs.',meals:[['Samedi midi · Repas supplémentaire',1500],['Dimanche midi · Repas supplémentaire',1500]],rules:SETTINGS.openRules,version:SETTINGS.openVersion}
 };
 const FIELDS=[['nom','Nom'],['prenom','Prénom'],['adresse','Adresse'],['cp','Code postal'],['ville','Ville'],['tel','Téléphone mobile'],['mail','Adresse e-mail']];
-function totalCents(ev,quantities){return ev.meals.reduce((sum,m,i)=>sum+m[1]*quantities[i],ev.base)}
 // Exécuter installer() une seule fois depuis le classeur de gestion.
 const REQUESTS='Réservations', LIMITS='Concours';
 const HEAD=['Référence','Reçue le','Code concours','Concours','Statut','Pêcheur 1','Prénom 1','Adresse 1','CP 1','Ville 1','Mobile 1','E-mail 1','Pêcheur 2','Prénom 2','Adresse 2','CP 2','Ville 2','Mobile 2','E-mail 2','Paiement','Détail repas','Total €','Fait à','Date du bulletin','Règlement accepté','Version du règlement'];
 const STATES=['À vérifier','Confirmée','Annulée'];
+const DEFAULT_TABS={emmanchement:'Emmanchement',feeder:'Feeder',enduro:'Enduro',open:'Open en américaine'};
+const DIRECTORY_HEADER=['Code concours','Nom','Quota des inscriptions','Ouvert','Complet','Configuration','Identifiant onglet','Import terminé'];
 function installer(){
- const book=SpreadsheetApp.getActiveSpreadsheet();
+ const book=SpreadsheetApp.getActiveSpreadsheet(),lock=LockService.getScriptLock();lock.waitLock(30000);
+ try{
  PropertiesService.getScriptProperties().setProperty('BOOK',book.getId());
- const requests=book.getSheetByName(REQUESTS)||book.insertSheet(REQUESTS);
- if(!requests.getLastRow())requests.appendRow(HEAD);
- if(requests.getRange(1,1,1,HEAD.length).getValues()[0].join('|')!==HEAD.join('|'))throw Error('En-têtes incompatibles. Utilisez un classeur neuf.');
- requests.setFrozenRows(1);
- requests.getRange('E2:E').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(STATES,true).setAllowInvalid(false).build());
- const limits=book.getSheetByName(LIMITS)||book.insertSheet(LIMITS);
- if(!limits.getLastRow())limits.appendRow(['Code concours','Nom','Quota des demandes sur ce site','Ouvert']);
- const known=limits.getDataRange().getValues().map(r=>r[0]);
- Object.entries(EVENTS).forEach(([id,e])=>{if(!known.includes(id))limits.appendRow([id,e.title,'',false])});
- limits.getRange(2,4,limits.getLastRow()-1,1).setDataValidation(SpreadsheetApp.newDataValidation().requireCheckbox().build());
- [requests,limits].forEach(s=>{s.setFrozenRows(1);s.getRange(1,1,1,s.getLastColumn()).setBackground('#164737').setFontColor('white').setFontWeight('bold')});
- limits.getRange(1,5).setValue('Complet');
- limits.getRange(2,5,limits.getLastRow()-1,1).setDataValidation(SpreadsheetApp.newDataValidation().requireCheckbox().build());
- limits.autoResizeColumns(1,5);
+ const dir=book.getSheetByName(LIMITS)||book.insertSheet(LIMITS);
+ dir.getRange(1,1,1,8).setValues([DIRECTORY_HEADER]);dir.setFrozenRows(1);
+ const known=dir.getDataRange().getValues().slice(1).map(r=>r[0]);
+ Object.entries(EVENTS).forEach(([id,e])=>{if(!known.includes(id))dir.appendRow([id,e.title,'',false,false])});
+ dir.getRange(2,4,dir.getLastRow()-1,2).setDataValidation(SpreadsheetApp.newDataValidation().requireCheckbox().build());
+ const old=book.getSheetByName(REQUESTS);
+ const legacy=old?old.getDataRange().getValues().slice(1):[];
+ dir.getDataRange().getValues().slice(1).forEach((r,i)=>{
+  const e=definition(r);if(!e)return;const sh=prepareTab(book,dir,i+2,r,e);
+  if(r[7]!==true){
+    const refs=new Set(sh.getDataRange().getValues().slice(1).map(x=>x[0]));
+    const all=legacy.filter(x=>x[2]===r[0]&&!refs.has(x[0]));
+    if(all.length){
+     const rows=all.map(x=>indices(e.team).map(c=>typeof x[c]==='string'&&x[c]!==''?literal(x[c]):x[c]));
+     sh.getRange(sh.getLastRow()+1,1,rows.length,rows[0].length).setValues(rows);
+    }
+    SpreadsheetApp.flush();dir.getRange(i+2,8).setValue(true);
+  }
+  const view=DEFAULT_TABS[r[0]]&&book.getSheetByName(DEFAULT_TABS[r[0]]);
+  if(view&&view.getRange('A2').getNote()==='Liste automatique du concours : '+r[0])view.hideSheet();
+ });
+ if(old)old.hideSheet();
+ }finally{lock.releaseLock()}
 }
+function indices(team){
+ const columns=[0,1,4,5,6,7,8,9,10,11];
+ if(team===2)columns.push(12,13,14,15,16,17,18);
+ return columns.concat([19,20,21,22,23,24,25]);
+}
+function fromSheet(row,team,id,title){
+ const full=Array(26).fill('');indices(team).forEach((col,i)=>full[col]=row[i]);
+ full[2]=id;full[3]=title;return full;
+}
+function sheetFor(book,r){if(r[6]===undefined||r[6]===null||r[6]==='')return null;return book.getSheets().find(s=>s.getSheetId()===Number(r[6]))}
+function definition(r){return r[5]?JSON.parse(r[5]):EVENTS[r[0]]}
+function layout(sh,team){
+ const headers=indices(team).map(c=>HEAD[c]);sh.getRange(1,1,1,26).clearContent();
+ sh.getRange(1,1,1,headers.length).setValues([headers]).setBackground('#164737').setFontColor('white').setFontWeight('bold');
+ sh.setFrozenRows(1);sh.setTabColor('#287460');sh.setColumnWidth(1,180);
+ sh.getRange('C2:C').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(STATES,true).setAllowInvalid(false).build());
+ const formatColumn=(i,fmt)=>sh.getRange(2,indices(team).indexOf(i)+1,sh.getMaxRows()-1,1).setNumberFormat(fmt);
+ [8,10].concat(team===2?[15,17]:[]).forEach(i=>formatColumn(i,'@'));
+ formatColumn(21,'#,##0.00 "€"');formatColumn(1,'dd/MM/yyyy HH:mm');
+}
+function prepareTab(book,dir,line,r,e){
+ let sh=r[6]!==''&&r[6]!=null?sheetFor(book,r):null;
+ if(!sh){
+  if(r[6]!==''&&r[6]!=null)throw Error('Onglet introuvable pour '+e.title);
+  const title='Inscrits · '+String(DEFAULT_TABS[r[0]]||e.title).replace(/[\\/:?*\[\]]/g,' ').slice(0,66);
+  let name=title, suffix=2;
+  while(book.getSheetByName(name))name=title+' ('+(suffix++)+')';
+  sh=book.insertSheet(name);layout(sh,e.team);dir.getRange(line,7).setValue(sh.getSheetId());
+ }
+ return sh;
+}
+function readRows(sh,id,e){
+ return sh.getDataRange().getValues().slice(1).filter(row=>row[0]||row[3]||row[4]).map(row=>fromSheet(row,e.team,id,e.title));
+}
+function makeEvent(book,dir,rows,d){
+ const v=d.details||{};
+ if(!/^evt-[a-f0-9]{16}$/.test(d.event)||!okString(v.title,100)||!okString(v.place,160)||!okString(v.rulesText,8000)||!/^\d{4}-\d{2}-\d{2}$/.test(v.day)||!Number.isFinite(Date.parse(v.day))||new Date(v.day).toISOString().slice(0,10)!==v.day||![1,2].includes(v.team)||!Number.isSafeInteger(v.base)||v.base<0||v.base>10000000||!Number.isInteger(v.quota)||v.quota<1||v.quota>10000||typeof v.hours!=='string'||v.hours.length>1500)return response({ok:false,message:'Vérifiez les informations du concours.'});
+ let idx=rows.findIndex(r=>r[0]===d.event);
+ if(idx<0){
+ const e={title:v.title.trim(),place:v.place.trim(),date:v.day.split('-').reverse().join('/'),team:v.team,format:v.team===2?'En américaine':'Individuel',base:v.base,hours:v.hours,start:'',rules:'texte',rulesText:v.rulesText,version:d.event+'-1',meals:[]};
+ dir.appendRow([d.event,literal(e.title),v.quota,false,false,JSON.stringify(e),'',true]);
+ idx=dir.getLastRow()-1;
+ }
+ const r=dir.getRange(idx+1,1,1,8).getValues()[0];prepareTab(book,dir,idx+1,r,definition(r));
+ dir.getRange(idx+1,4).setValue(true);SpreadsheetApp.flush();
+ return response({ok:true,id:d.event});
+}
+function totalCents(ev,quantities){return ev.meals.reduce((sum,m,i)=>sum+m[1]*quantities[i],ev.base)}
 function response(data){return ContentService.createTextOutput(JSON.stringify(data)).setMimeType(ContentService.MimeType.JSON)}
 function okString(s,max){return typeof s==='string'&&s.trim().length>0&&s.length<=max&&!/[\x00-\x1f]/.test(s)}
 function valid(d,e){
  if(!e||!e.version||!e.rules||d.accepted!==true||d.version!==e.version)return false;
- if(d.event==='open'&&(!Array.isArray(d.consents)||d.consents.length!==2||!d.consents.every(v=>v===true)))return false;
+ if(e.team===2&&(!Array.isArray(d.consents)||d.consents.length!==2||!d.consents.every(v=>v===true)))return false;
  if(!okString(d.id,36)||!/^A27-[A-F0-9]{16}$/.test(d.id))return false;
  if(!Array.isArray(d.people)||d.people.length!==e.team||!Array.isArray(d.meals)||d.meals.length!==e.meals.length)return false;
  if(!d.meals.every(q=>Number.isInteger(q)&&q>=0&&q<=99)||!['Chèque','Virement'].includes(d.payment)||!/^\d{4}-\d{2}-\d{2}$/.test(d.date)||Number.isNaN(Date.parse(d.date))||new Date(d.date).toISOString().slice(0,10)!==d.date)return false;
@@ -58,30 +117,39 @@ function doPost(event){
  let locked=false,lock;
  try{
  if(!event.postData||event.postData.contents.length>20000)return response({ok:false,message:'Demande trop volumineuse.'});
- const d=JSON.parse(event.postData.contents),e=Object.prototype.hasOwnProperty.call(EVENTS,d.event)?EVENTS[d.event]:null;
- const manual=d.action==='manual', toggle=d.action==='full';
- if(manual||toggle||d.action==='login'){
+ const d=JSON.parse(event.postData.contents),manual=d.action==='manual',toggle=d.action==='full';
+ if(d.action){
+   if(!['manual','full','login','create','format'].includes(d.action))return response({ok:false,message:'Action inconnue.'});
    const secret=PropertiesService.getScriptProperties().getProperty('ADMIN_CONCOURS');
-   if(!secret||secret.length<20||typeof d.key!=='string'||d.key!==secret)return response({ok:false,message:'Accès administrateur refusé.'});
+   if(!secret||typeof d.key!=='string'||d.key!==secret)return response({ok:false,message:'Accès administrateur refusé.'});
    if(d.action==='login')return response({ok:true,admin:true});
-   if(!e)return response({ok:false,message:'Concours inconnu.'});
+ }
+ lock=LockService.getScriptLock();locked=lock.tryLock(20000);
+ if(!locked)return response({ok:false,message:'Service occupé. Réessayez.'});
+ const book=SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('BOOK')),dir=book.getSheetByName(LIMITS);
+ const directory=dir.getDataRange().getValues(),idx=directory.findIndex(r=>r[0]===d.event);
+ if(d.action==='create')return makeEvent(book,dir,directory,d);
+ if(idx<1)return response({ok:false,message:'Concours inconnu.'});
+ const rule=directory[idx],e=definition(rule),sheet=sheetFor(book,rule);
+ if(!sheet||rule[6]===''||rule[6]==null)return response({ok:false,message:'Lancez installer dans le classeur.'});
+ if(d.action==='format'){
+  if(![1,2].includes(d.team)||sheet.getLastRow()>1)return response({ok:false,message:'Le format peut être modifié avant la première inscription.'});
+  e.team=d.team;e.format=d.team===2?'En américaine':'Individuel';layout(sheet,e.team);
+  dir.getRange(idx+1,6).setValue(JSON.stringify(e));SpreadsheetApp.flush();return response({ok:true});
  }
  if(toggle&&typeof d.full!=='boolean')return response({ok:false,message:'État invalide.'});
  if(manual&&!validManual(d,e))return response({ok:false,message:'Vérifiez les noms, les repas et le paiement.'});
  if(!manual&&!toggle&&!valid(d,e))return response({ok:false,message:'Données ou version du règlement invalides. Rechargez le formulaire.'});
- lock=LockService.getScriptLock();locked=lock.tryLock(20000);
- if(!locked)return response({ok:false,message:'Service occupé. Réessayez.'});
- const book=SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('BOOK')),sheet=book.getSheetByName(REQUESTS);
  if(toggle){
    const limits=book.getSheetByName(LIMITS),index=limits.getDataRange().getValues().findIndex(r=>r[0]===d.event);
    if(index<1)return response({ok:false,message:'Concours absent du classeur.'});
    limits.getRange(index+1,5).setValue(d.full);SpreadsheetApp.flush();
    return response({ok:true});
  }
- const rows=sheet.getDataRange().getValues().slice(1);
+ const rows=readRows(sheet,d.event,e);
  const existing=rows.find(r=>r[0]===d.id);
  if(existing){if(existing[2]!==d.event||existing[4]==='Annulée'||existing[19]!==d.payment)return response({ok:false,message:'Référence déjà utilisée. Contactez le club.'});return response({ok:true,id:d.id,amount:Math.round(Number(existing[21])*100),payment:d.payment})}
- const rule=book.getSheetByName(LIMITS).getDataRange().getValues().slice(1).find(r=>r[0]===d.event);
+
  if(!rule||(!manual&&rule[3]!==true))return response({ok:false,message:'Les inscriptions en ligne sont fermées pour ce concours.'});
  if(!manual&&rule[4]===true)return response({ok:false,message:'Ce concours est complet.'});
  const count=rows.filter(r=>r[2]===d.event&&r[4]!=='Annulée').length;
@@ -89,7 +157,8 @@ function doPost(event){
  const participants=d.people.flatMap(p=>FIELDS.map(([k])=>p[k]?literal(p[k]):''));
  while(participants.length<14)participants.push('');
  const meals=e.meals.map(([name,price],i)=>d.meals[i]?name+' × '+d.meals[i]:null).filter(Boolean).join(' / ');
- sheet.appendRow([d.id,new Date(),d.event,e.title,manual?d.status:STATES[0],...participants,d.payment,meals,totalCents(e,d.meals)/100,'',literal(d.date),manual?'Saisie manuelle – à vérifier':d.event==='open'?'Pêcheurs 1 et 2 : oui':'Oui',manual?'':e.version]);
+ const record=[d.id,new Date(),d.event,literal(e.title),manual?d.status:STATES[0],...participants,d.payment,meals,totalCents(e,d.meals)/100,'',literal(d.date),manual?'Saisie manuelle – à vérifier':e.team===2?'Pêcheurs 1 et 2 : oui':'Oui',manual?'':e.version];
+ sheet.appendRow(indices(e.team).map(i=>record[i]));
  SpreadsheetApp.flush();return response({ok:true,id:d.id,amount:totalCents(e,d.meals),payment:d.payment});
  }catch(err){return response({ok:false,message:'Enregistrement non confirmé. Contactez le club si le problème persiste.'})}
  finally{if(locked)lock.releaseLock()}
@@ -108,20 +177,29 @@ function publicName(first,last){
 function doGet(request){
  try{
  const book=SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('BOOK'));
- const rows=book.getSheetByName(REQUESTS).getDataRange().getDisplayValues().slice(1);
  const id=request&&request.parameter&&request.parameter.list;
- if(id){
-   if(!Object.prototype.hasOwnProperty.call(EVENTS,id))return response({ok:false,message:'Concours inconnu.'});
-   const entries=rows.filter(r=>r[2]===id&&r[4]!=='Annulée').map(r=>[publicName(r[6],r[5]),publicName(r[13],r[12])].map(v=>v.trim()).filter(Boolean));
-   return response({ok:true,entries});
+ const catalog={},events={};
+ for(const r of book.getSheetByName(LIMITS).getDataRange().getValues().slice(1)){
+  if(id&&r[0]!==id)continue;
+  const e=definition(r),sh=sheetFor(book,r);if(!e||r[6]===''||r[6]==null||!sh)continue;
+  const active=readRows(sh,r[0],e).filter(x=>x[4]!=='Annulée');
+  if(id)return response({ok:true,entries:active.map(x=>[publicName(x[6],x[5]),publicName(x[13],x[12])].filter(Boolean))});
+  catalog[r[0]]=e;events[r[0]]={opened:r[3]===true,full:r[4]===true,free:r[2]===''?null:Math.max(0,Number(r[2])-active.length)};
  }
- const result={};
- book.getSheetByName(LIMITS).getDataRange().getValues().slice(1).forEach(([id,,quota,opened,full])=>{
- if(!Object.prototype.hasOwnProperty.call(EVENTS,id))return;
- const used=rows.filter(r=>r[2]===id&&r[4]!=='Annulée').length;
- const free=quota===''?null:Math.max(0,Number(quota)-used);
- result[id]={full:full===true,opened:opened===true&&Boolean(EVENTS[id].version),free};
- });
- return response({ok:true,events:result});
- }catch(err){return response({ok:false})}
+ if(id)return response({ok:false,message:'Concours inconnu.'});
+ return response({ok:true,catalog,events});
+ }catch(err){return response({ok:false,message:'Catalogue indisponible.'})}
+}
+
+function onOpen(){
+ SpreadsheetApp.getUi().createMenu('Concours').addItem('Définir le mot de passe Admin','choisirMotDePasse').addToUi();
+}
+function choisirMotDePasse(){
+ const ui=SpreadsheetApp.getUi();
+ const result=ui.prompt('Accès Admin du site','Saisissez le mot de passe privé à utiliser pour les concours.',ui.ButtonSet.OK_CANCEL);
+ if(result.getSelectedButton()!==ui.Button.OK)return;
+ const value=result.getResponseText().trim();
+ if(!value){ui.alert('Saisissez un mot de passe.');return}
+ PropertiesService.getScriptProperties().setProperty('ADMIN_CONCOURS',value);
+ ui.alert('Mot de passe enregistré.');
 }

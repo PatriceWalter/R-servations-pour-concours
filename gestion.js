@@ -31,6 +31,7 @@ function adminPage(){
   const f=box.querySelector('form');f.onsubmit=async ev=>{ev.preventDefault();const key=f.elements.key.value;const b=f.querySelector('button');b.disabled=true;try{const r=await adminCall('login',{},key);if(!r.admin)throw Error('Mettez à jour le service des concours.');if(!box.isConnected)return;adminSecret=key;adminPage()}catch(err){f.querySelector('p').textContent=err.message}finally{b.disabled=false}};return;
  }
  box.innerHTML='<button class="secondary" id="logout">Se déconnecter</button><label>Concours<select id="choose">'+Object.entries(EVENTS).map(([id,e])=>'<option value="'+id+'">'+esc(e.title)+'</option>').join('')+'</select></label><div id="eventAdmin"></div>';
+ eventEditor(box);
  const choose=box.querySelector('#choose');choose.value=selectedEvent;
  box.querySelector('#logout').onclick=()=>{adminSecret='';adminPage()};
  choose.onchange=()=>{selectedEvent=choose.value;renderAdminEvent()};renderAdminEvent();
@@ -44,6 +45,9 @@ async function renderAdminEvent(){
  capacity=data.events;
  frame.innerHTML='<p><strong>'+esc(availability(k))+'</strong></p><button class="secondary" id="toggle">'+(state.full?'Retirer la mention « Complet »':'Marquer complet')+'</button> <a href="#liste/'+k+'">Voir la liste publique</a><p role="status" id="toggleMsg"></p><form id="manual"><h2>Ajouter une inscription</h2>'+Array.from({length:e.team},(_,i)=>'<fieldset><legend>Pêcheur '+(i+1)+'</legend><div class="grid"><label>Nom<input name="nom'+i+'" required maxlength="160"></label><label>Prénom<input name="prenom'+i+'" required maxlength="160"></label><label>Mobile (facultatif)<input type="tel" name="tel'+i+'" maxlength="25"></label><label>E-mail (facultatif)<input type="email" name="mail'+i+'" maxlength="160"></label></div></fieldset>').join('')+
  '<fieldset><legend>Repas en supplément</legend>'+e.meals.map(([name,price],i)=>'<label class="meal"><span>'+esc(name)+' · '+euros(price)+'</span><input type="number" min="0" max="99" step="1" value="0" name="meal'+i+'" required></label>').join('')+'</fieldset><div class="grid"><label>Paiement<select name="payment"><option>À préciser</option><option>Chèque</option><option>Virement</option></select></label><label>Statut<select name="status"><option>À vérifier</option><option>Confirmée</option></select></label></div><p>Total <strong id="manualTotal"></strong></p><button>Ajouter à la liste</button><p role="status" id="manualMsg"></p></form>';
+ const controls=document.createElement('div');controls.className='panel';controls.innerHTML='<label>Format du concours<select><option value="1">Individuel</option><option value="2">En américaine</option></select></label><button class="secondary">Enregistrer le format</button><p role="status"></p>';
+ frame.prepend(controls);controls.querySelector('select').value=String(e.team);
+ const save=controls.querySelector('button');save.onclick=async()=>{save.disabled=true;const msg=controls.querySelector('p');try{await adminCall('format',{event:k,team:Number(controls.querySelector('select').value)});await refreshCatalog();await renderAdminEvent()}catch(err){msg.textContent=err.message}finally{save.disabled=false}};
  const toggle=frame.querySelector('#toggle');
  toggle.onclick=async()=>{toggle.disabled=true;try{await adminCall('full',{event:k,full:!state.full});state.full=!state.full;capacity[k]=state;toggle.textContent=state.full?'Retirer la mention « Complet »':'Marquer complet';frame.querySelector('p strong').textContent=availability(k);frame.querySelector('#toggleMsg').textContent='Modification enregistrée.'}catch(err){frame.querySelector('#toggleMsg').textContent=err.message}finally{toggle.disabled=false}};
  const f=frame.querySelector('#manual');const quantities=()=>e.meals.map((_,i)=>Number(f.elements['meal'+i].value));
@@ -58,4 +62,26 @@ async function renderAdminEvent(){
  const latest=await service(SETTINGS.endpoint).catch(()=>null);if(latest?.events&&frame.isConnected){capacity=latest.events;Object.assign(state,capacity[k]);frame.querySelector('p strong').textContent=availability(k)}
  }catch(err){msg.textContent=err.message}finally{b.disabled=false}};
  }catch(err){frame.textContent=err.message}
+}
+function eventEditor(box){
+ const panel=document.createElement('details');panel.className='panel';
+ panel.innerHTML='<summary>Ajouter un événement</summary><form><div class="grid"><label>Nom du concours<input name="title" maxlength="100" required></label><label>Lieu<input name="place" maxlength="160" required></label><label>Date de début<input name="day" type="date" required></label><label>Format<select name="team"><option value="1">Individuel · 1 pêcheur</option><option value="2">En américaine · 2 pêcheurs</option></select></label><label>Tarif par inscription (€)<input type="number" name="price" min="0" max="100000" step="0.01" required></label><label>Places (personnes ou équipes)<input name="quota" type="number" min="1" max="10000" required></label><label class="wide">Programme et horaires<textarea name="hours" maxlength="1500"></textarea></label><label class="wide">Règlement à lire et accepter<textarea name="rulesText" maxlength="8000" required></textarea></label></div><button>Créer et ouvrir les réservations</button><p role="status"></p></form>';
+ box.prepend(panel);const f=panel.querySelector('form');let attempt;
+ f.onsubmit=async ev=>{
+  ev.preventDefault();const button=f.querySelector('button');if(button.disabled)return;button.disabled=true;
+  const details=Object.fromEntries(new FormData(f));details.base=Math.round(Number(details.price)*100);delete details.price;details.team=Number(details.team);details.quota=Number(details.quota);
+  const fingerprint=JSON.stringify(details);
+  if(!attempt||attempt.fingerprint!==fingerprint)attempt={fingerprint,id:'evt-'+crypto.randomUUID().replaceAll('-','').slice(-16)};
+  const msg=f.querySelector('[role=status]');msg.textContent='Création du concours et de son onglet…';
+  try{
+   const r=await adminCall('create',{event:attempt.id,details});if(r.id!==attempt.id)throw Error('Création non confirmée.');
+   await refreshCatalog();selectedEvent=r.id;adminPage();
+   const note=document.createElement('p');note.textContent='Événement créé. ';const link=document.createElement('a');link.textContent='Ouvrir la page de réservation';link.href='#'+r.id;note.append(link);document.querySelector('#adminContent').prepend(note);
+  }catch(err){msg.textContent=err.message}finally{button.disabled=false}
+ };
+}
+async function refreshCatalog(){
+ const data=await service(SETTINGS.endpoint);
+ if(!data.catalog)throw Error('La nouvelle version du service doit être déployée.');
+ Object.assign(EVENTS,data.catalog);capacity=data.events;return data;
 }

@@ -16,7 +16,7 @@ function availability(k){
 }
 function closed(k){const a=capacity[k];return !!a&&(a.full||!a.opened||a.free===0)}
 function home(){
- main.innerHTML='<section class="hero"><div><p class="eyebrow">Gundershoffen · Saison 2027</p><h1>Les concours de pêche</h1><p>Choisissez votre épreuve pour consulter son règlement et vous inscrire en ligne.</p></div><img src="assets/breitmatt.webp" alt="Carpe à la surface d’un étang"></section><h2>Choisir un concours</h2><section class="cards">'+Object.entries(EVENTS).map(([k,e])=>'<article class="card"><span class="eyebrow">'+esc(e.date)+'</span><h3>'+esc(e.title)+'</h3><span>'+esc(e.place)+'</span><p class="tag">'+e.format+' · '+euros(e.base)+(e.team===2?' par équipe':' par pêcheur')+'</p><span>'+availability(k)+'</span><a class="action" href="#'+k+'">'+(ready(e)&&!closed(k)?'Accéder au formulaire':'Consulter les informations')+'</a><a href="#liste/'+k+'">Voir les inscrits</a></article>').join('')+'</section>';
+ main.innerHTML='<section class="hero"><div><p class="eyebrow">AAPPMA · Gundershoffen</p><h1>Les concours de pêche</h1><p>Choisissez votre épreuve pour consulter son règlement et vous inscrire en ligne.</p></div><img src="assets/breitmatt.webp" alt="Carpe à la surface d’un étang"></section><h2>Choisir un concours</h2><section class="cards">'+Object.entries(EVENTS).map(([k,e])=>'<article class="card"><span class="eyebrow">'+esc(e.date)+'</span><h3>'+esc(e.title)+'</h3><span>'+esc(e.place)+'</span><p class="tag">'+e.format+' · '+euros(e.base)+(e.team===2?' par équipe':' par pêcheur')+'</p><span>'+availability(k)+'</span><a class="action" href="#'+k+'">'+(ready(e)&&!closed(k)?'Accéder au formulaire':'Consulter les informations')+'</a><a href="#liste/'+k+'">Voir les inscrits</a></article>').join('')+'</section>';
 }
 function participant(i,team){
  const type={mail:'email',tel:'tel'},auto={nom:'family-name',prenom:'given-name',adresse:'street-address',cp:'postal-code',ville:'address-level2',tel:'tel',mail:'email'};
@@ -30,7 +30,7 @@ function formView(k){
  (e.meals.length?'<fieldset><legend>Repas en supplément</legend>'+e.meals.map(([name,price],i)=>'<label class="meal"><span>'+esc(name)+' · '+euros(price)+'</span><input aria-label="Quantité pour '+esc(name)+'" name="meal'+i+'" type="number" step="1" min="0" max="99" value="0" required></label>').join('')+'</fieldset>':'')+
  '<fieldset><legend>Comment souhaitez-vous payer ?</legend><label class="check"><input type="radio" name="payment" value="Chèque" required> Par chèque</label><label class="check"><input type="radio" name="payment" value="Virement" required> Par virement bancaire</label><p class="small" id="paymentHint" aria-live="polite"></p></fieldset>'+
  '<div class="summary"><span>Total à régler</span><strong id="total"></strong></div>'+
- (available?'<a href="'+esc(e.rules)+'" target="_blank" rel="noopener">Lire le règlement et les conditions du concours (PDF)</a>'+(k==='open'?[1,2].map(i=>'<label class="check"><input required type="checkbox" name="consent'+i+'"><span>Pêcheur '+i+' — Je certifie mes coordonnées exactes et j’accepte le règlement de l’Open.</span></label>').join(''):'<label class="check"><input type="checkbox" name="accepted" required><span>Je certifie que les informations sont exactes et j’accepte le règlement de pêche de ce concours.</span></label>')+'':'')+
+ (available?(e.rulesText?'<details class="panel"><summary>Lire le règlement du concours</summary><p style="white-space:pre-wrap">'+esc(e.rulesText)+'</p></details>':'<a href="'+esc(e.rules)+'" target="_blank" rel="noopener">Lire le règlement et les conditions du concours (PDF)</a>')+(e.team===2?[1,2].map(i=>'<label class="check"><input required type="checkbox" name="consent'+i+'"><span>Pêcheur '+i+' — Je certifie mes coordonnées exactes et j’accepte le règlement du concours.</span></label>').join(''):'<label class="check"><input type="checkbox" name="accepted" required><span>Je certifie que les informations sont exactes et j’accepte le règlement de pêche de ce concours.</span></label>')+'':'')+
  '<p class="small">Votre prénom et l’initiale de votre nom figureront dans la liste publique du concours. Votre inscription sera enregistrée en ligne. L’association la confirmera à réception du paiement.</p><button id="submit">Enregistrer mon inscription</button><p id="feedback" role="status"></p></form><section id="result" class="result" aria-live="polite"></section>';
  const f=document.querySelector('#registration');if(!available||!SETTINGS.endpoint){f.hidden=true;return}
  function update(){const method=f.elements.payment.value;document.querySelector('#paymentHint').textContent=method==='Virement'?'Le RIB et le libellé à recopier seront affichés après l’enregistrement. Aucun courrier à envoyer.':method==='Chèque'?'Après l’enregistrement, imprimez le coupon à joindre à votre chèque.':'';const values=e.meals.map((_,i)=>Number(f.elements['meal'+i].value));document.querySelector('#total').textContent=values.every(x=>Number.isInteger(x)&&x>=0&&x<=99)?euros(totalCents(e,values)):'Vérifiez les quantités'}
@@ -67,8 +67,8 @@ async function submit(event){
  if(!ready(e)||!f.reportValidity())return;
  const val=n=>f.elements[n].value.trim(),people=Array.from({length:e.team},(_,i)=>Object.fromEntries(FIELDS.map(([n])=>[n,val('p'+i+'_'+n)])));
  if(people.some(p=>Object.values(p).some(v=>!v))){msg.textContent='Complétez tous les champs de coordonnées.';return}
- const data={event:k,people,meals:e.meals.map((_,i)=>Number(val('meal'+i))),payment:val('payment'),date:today(),accepted:k==='open'?[1,2].every(i=>f.elements['consent'+i].checked):f.elements.accepted.checked,version:e.version};
- if(k==='open')data.consents=[1,2].map(i=>f.elements['consent'+i].checked);
+ const data={event:k,people,meals:e.meals.map((_,i)=>Number(val('meal'+i))),payment:val('payment'),date:today(),accepted:e.team===2?[1,2].every(i=>f.elements['consent'+i].checked):f.elements.accepted.checked,version:e.version};
+ if(e.team===2)data.consents=[1,2].map(i=>f.elements['consent'+i].checked);
  const fingerprint=JSON.stringify(data);
  if(!current||current.fingerprint!==fingerprint)current={fingerprint,id:'A27-'+crypto.randomUUID().replaceAll('-','').slice(-16).toUpperCase()};
  data.id=current.id;busy=true;btn.disabled=true;msg.textContent='Préparation du bulletin…';
@@ -80,12 +80,11 @@ async function submit(event){
  }catch(error){msg.textContent='Demande non confirmée. '+(error.message||'Vérifiez votre connexion.')+' Vous pouvez réessayer depuis ce formulaire.'}
  finally{busy=false;btn.disabled=false;if(location.hash.slice(1)!==activeKey)route()}
 }
-window.addEventListener('hashchange',route);route();
-if(SETTINGS.endpoint){
- fetch(SETTINGS.endpoint,{cache:'no-store',signal:AbortSignal.timeout(12000)}).then(r=>r.json()).then(data=>{
-   if(!data.ok||!data.events)return;
-   capacity=data.events;
-   if(!location.hash.slice(1))home();
-   else if(closed(activeKey)&&!busy&&!current)formView(activeKey);
- }).catch(()=>{}); // Le serveur vérifie toujours la capacité au moment de l’envoi.
+async function startSite(){
+ if(SETTINGS.endpoint){
+ main.textContent='Chargement des concours…';
+ try{await refreshCatalog()}catch(err){main.innerHTML='<section class="panel"><h2>Concours indisponibles</h2><p>'+esc(err.message)+'</p><button id="retry">Réessayer</button></section>';document.querySelector('#retry').onclick=startSite;return}
+ }
+ window.addEventListener('hashchange',route);route();
 }
+startSite();
