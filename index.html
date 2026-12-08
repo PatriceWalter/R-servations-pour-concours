@@ -17,6 +17,8 @@
 .prebook-sheet .pre-copy{display:block;font-size:.85rem;padding:.24rem .55rem;margin:.35rem 0 0}
 .pre-scroll{overflow:auto}.pre-import{margin-top:1.2rem}
 @media(max-width:600px){#adminContent>#logout{float:none;margin:0}.prebook-sheet td,.prebook-sheet th{padding:.45rem}.prebook-sheet form{padding:.5rem}.prebook-sheet td{overflow-wrap:anywhere}}
+
+.finish-row{display:flex;align-items:center;justify-content:space-between;gap:.7rem;flex-wrap:wrap;padding:.45rem 0}.finish-row button{font-size:.9rem;padding:.45rem .8rem}.panel li+li{border-top:1px solid #d5dfd9}
 </style></head><body>
 <header><div class="wrap bar"><a href="#" class="brand"><span class="mark">≈</span><span>AAPPMA <strong>Gundershoffen</strong></span></a><a href="tel:+33637703731" class="contact">06 37 70 37 31</a><a class="admin-link wheel" href="#administration" aria-label="Administration">⚙</a></div></header>
 <main id="main" class="wrap"><noscript>Activez JavaScript pour remplir votre bulletin.</noscript></main>
@@ -112,14 +114,27 @@ function adminCall(action,data={},key=adminSecret){
 }
 async function listPage(k){
  const e=EVENTS[k];
- main.innerHTML=backLink+'<section class="panel"><p class="eyebrow">'+esc(e.date)+'</p><h1>'+esc(e.title)+'</h1><h2>Liste des inscrits</h2><p id="publicList" role="status">Chargement…</p><a href="#'+k+'">Consulter le concours</a></section>';
+ main.innerHTML=backLink+'<section class="panel"><p class="eyebrow">'+esc(e.date)+'</p><h1>'+esc(e.title)+'</h1><h2>Liste des inscrits</h2><div id="publicList" role="status">Chargement…</div><a href="#'+k+'">Consulter le concours</a></section>';
  const box=document.querySelector('#publicList');
  try{
-  const data=await service(SETTINGS.endpoint+'?list='+encodeURIComponent(k));
-  if(!Array.isArray(data.entries))throw Error('La liste est indisponible. Vérifiez la version du service.');
-  const n=data.entries.length;
+  const data=await service(SETTINGS.endpoint+'?list='+encodeURIComponent(k)+'&finalize=1');
+  if(!Array.isArray(data.teams))throw Error('La liste nécessite la nouvelle version du service Google des concours.');
+  const n=data.teams.length;
   box.innerHTML='<strong>'+n+' '+(e.team===2?'équipe':'inscrit')+(n>1?'s':'')+'</strong>';
-  const list=document.createElement('ol');for(const team of data.entries){const li=document.createElement('li');li.textContent=team.join(' et ');list.append(li)}box.append(list);
+  const list=document.createElement('ol');
+  for(const team of data.teams){
+   const li=document.createElement('li');
+   for(const member of team){
+    const row=document.createElement('div'),name=document.createElement('span'),button=document.createElement('button');
+    row.className='finish-row';name.textContent=member.name;
+    button.type='button';button.className='secondary';button.textContent='Finaliser l’inscription';
+    button.setAttribute('aria-label','Finaliser l’inscription de '+member.name);
+    button.onclick=()=>personalPage({event:k,name:member.name,selection:member.selection});
+    row.append(name,button);li.append(row);
+   }
+   list.append(li);
+  }
+  box.append(list);
  }catch(err){box.textContent=err.message}
 }
 function adminPage(){
@@ -306,6 +321,19 @@ function prebookPanel(frame,event,e){
    }
   }
  }
+ const others=document.createElement('details');
+ others.innerHTML='<summary>Codes des autres inscrits</summary>';
+ panel.append(others);others.hidden=true;
+ function otherCodes(bookings){
+  while(others.children.length>1)others.lastElementChild.remove();
+  for(const booking of bookings)for(const ticket of booking.tickets){
+   const row=document.createElement('div'),btn=document.createElement('button');
+   row.className='finish-row';btn.type='button';btn.className='secondary';btn.textContent='Copier le code';
+   btn.onclick=async()=>{try{await navigator.clipboard.writeText(ticket.code);btn.textContent='Code copié'}catch{window.prompt('Code personnel de '+ticket.name,ticket.code)}};
+   row.append(ticket.name,btn);others.append(row);
+  }
+  others.hidden=!bookings.length;
+ }
  let readNumber=0,loadedBookings=null;
  async function reload(){
   const n=++readNumber;
@@ -313,7 +341,7 @@ function prebookPanel(frame,event,e){
   try{
    const r=await adminCall('codes',{event});
    if(n!==readNumber||!panel.isConnected)return;
-   loadedBookings=r.bookings;display(loadedBookings);
+   loadedBookings=r.bookings;display(loadedBookings);otherCodes(r.otherBookings||[]);
    load.textContent=r.bookings.length?'':'Aucune préinscription pour ce concours.';
   }catch(err){
    if(n!==readNumber||!panel.isConnected)return;
@@ -491,7 +519,7 @@ function formView(k){
  '<fieldset><legend>Comment souhaitez-vous payer ?</legend><label class="check"><input type="radio" name="payment" value="Chèque" required> Par chèque</label><label class="check"><input type="radio" name="payment" value="Virement" required> Par virement bancaire</label><p class="small" id="paymentHint" aria-live="polite"></p></fieldset>'+
  '<div class="summary"><span>Total à régler</span><strong id="total"></strong></div>'+
  (available?(e.team===2?[1,2].map(i=>'<label class="check"><input required type="checkbox" name="consent'+i+'"><span>Pêcheur '+i+' — Je certifie mes coordonnées exactes et j’accepte le règlement du concours.</span></label>').join(''):'<label class="check"><input type="checkbox" name="accepted" required><span>Je certifie que les informations sont exactes et j’accepte le règlement de pêche de ce concours.</span></label>')+'':'')+
- '<p class="small">Votre prénom et l’initiale de votre nom figureront dans la liste publique du concours. Votre inscription sera enregistrée en ligne. L’association la confirmera à réception du paiement.</p><button id="submit">Enregistrer mon inscription</button><p id="feedback" role="status"></p></form><section id="result" class="result" aria-live="polite"></section>';
+ '<p class="small">Votre prénom et votre nom complets figureront dans la liste publique du concours. Votre inscription sera enregistrée en ligne. L’association la confirmera à réception du paiement.</p><button id="submit">Enregistrer mon inscription</button><p id="feedback" role="status"></p></form><section id="result" class="result" aria-live="polite"></section>';
  main.querySelector('section.panel').append(ruleControl(e));
  const f=document.querySelector('#registration');if(!available||!SETTINGS.endpoint){f.hidden=true;return}
  function update(){const method=f.elements.payment.value;document.querySelector('#paymentHint').textContent=method==='Virement'?'Le RIB et le libellé à recopier seront affichés après l’enregistrement. Aucun courrier à envoyer.':method==='Chèque'?'Après l’enregistrement, imprimez le coupon à joindre à votre chèque.':'';const values=e.meals.map((_,i)=>Number(f.elements['meal'+i].value));document.querySelector('#total').textContent=values.every(x=>Number.isInteger(x)&&x>=0&&x<=99)?euros(totalCents(e,values)):'Vérifiez les quantités'}
@@ -587,27 +615,41 @@ function ruleControl(e){
  };
  section.append(details,print);return section;
 }
-function personalPage(){
+function personalPage(selected=null){
  main.innerHTML=backLink+'<section class="panel"><h1>Gérer mon inscription</h1><form id="personalLogin"><label>Concours<select name="event"></select></label><label>Code personnel<input name="code" required autocomplete="off" spellcheck="false"></label><button>Ouvrir ma fiche</button><p role="status"></p></form></section>';
  const login=main.querySelector('form');
  for(const [id,e] of Object.entries(EVENTS))login.elements.event.add(new Option(e.title,id));
+ if(selected){
+  main.querySelector('h1').textContent='Finaliser l’inscription';
+  const context=document.createElement('p');context.textContent=selected.name+' · '+EVENTS[selected.event].title;
+  login.before(context);login.elements.event.value=selected.event;
+  login.elements.event.closest('label').hidden=true;
+  const label=login.elements.code.closest('label');
+  label.firstChild.textContent='Saisissez le code personnel fourni par l’AAPPMA pour accéder à votre bulletin d’inscription.';
+  login.querySelector('button').textContent='Accéder à mon bulletin';
+  const back=main.querySelector('.back');
+  back.textContent='‹ Retour à la liste des inscrits';
+  back.href='#liste/'+selected.event;
+  back.onclick=ev=>{ev.preventDefault();listPage(selected.event)};
+  login.elements.code.focus();
+ }
  login.onsubmit=async ev=>{
   ev.preventDefault();const button=login.querySelector('button');button.disabled=true;
   const event=login.elements.event.value,code=login.elements.code.value.trim();
   try{
-   const data=await personalCall({action:'personalRead',event,code});
-   if(login.isConnected)personalForm(event,code,data);
+   const data=await personalCall({action:'personalRead',event,code,selection:selected?.selection});
+   if(login.isConnected)personalForm(event,code,data,selected?.selection);
   }catch(err){login.querySelector('[role=status]').textContent=err.message}finally{button.disabled=false}
  };
 }
 function personalCall(data){
  return service(SETTINGS.endpoint,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(data)});
 }
-function personalForm(event,code,data){
+function personalForm(event,code,data,selection){
  const e=EVENTS[event];
  main.innerHTML=backLink+'<section class="panel"><h1>'+esc(e.title)+'</h1><p>'+esc(e.date)+'</p><div id="personalRules"></div></section><form id="registration">'+participant(0,1)+
  (data.captain?'<label>Paiement de l’inscription · '+euros(data.amount)+'<select name="payment" required><option value="">Choisir</option><option>Chèque</option><option>Virement</option></select></label>':'')+
- '<label class="check"><input type="checkbox" name="accepted" required> J’accepte le règlement de ce concours.</label><button>Enregistrer ma fiche</button><p role="status"></p></form><section id="result"></section>';
+ '<label class="check"><input type="checkbox" name="accepted" required> J’accepte le règlement de ce concours.</label><p class="small">Votre prénom et votre nom complets figurent dans la liste publique du concours.</p><button>Enregistrer ma fiche</button><p role="status"></p></form><section id="result"></section>';
  main.querySelector('#personalRules').append(ruleControl(e));
  const form=main.querySelector('form');
  for(const [key] of FIELDS)form.elements['p0_'+key].value=data.person[key]||'';
@@ -617,7 +659,7 @@ function personalForm(event,code,data){
   ev.preventDefault();const button=form.querySelector('button');button.disabled=true;
   const person=Object.fromEntries(FIELDS.map(([k])=>[k,form.elements['p0_'+k].value.trim()]));
   try{
-   const r=await personalCall({action:'personalSave',event,code,person,accepted:form.elements.accepted.checked,version:e.version,payment:form.elements.payment?.value});
+   const r=await personalCall({action:'personalSave',event,code,selection,person,accepted:form.elements.accepted.checked,version:e.version,payment:form.elements.payment?.value});
    if(!form.isConnected)return;
    if(data.captain)drawResult(e,{id:data.id,people:[person],payment:r.payment},r.amount);
    else{form.hidden=true;main.querySelector('#result').textContent='Votre fiche est enregistrée et votre acceptation du règlement a été prise en compte.'}
