@@ -31,7 +31,7 @@
 <main id="main" class="wrap"><noscript>Activez JavaScript pour remplir votre bulletin.</noscript></main>
 <footer><div class="wrap">AAPPMA Gundershoffen <span>Allée Frédéric Goetz · 67110 Gundershoffen</span></div></footer>
 <script>const SETTINGS = {
-  endpoint: 'https://script.google.com/macros/s/AKfycbzqtft0UeAfa96v9aUZOESd41Q7m52zR1ehga1_oVSZsfrHG3ou3ztKuHOT768SJ2BZ/exec',
+  endpoint: 'https://script.google.com/macros/s/AKfycbyUr4mx-Vqb-iD2Ih2JgZagTi3MC8ERWiELXntRXwW0PewyulBM2BxRtRsANzowINuV/exec',
   openRules: 'assets/reglement-open.pdf#page=1',
   openVersion: 'open-2027-v2'
 };
@@ -312,7 +312,7 @@ function editSettings(frame,k,e,state){
   if(button.disabled)return;button.disabled=true;
   const details=Object.fromEntries(new FormData(form));
   details.meals=Array.from(menus.querySelectorAll('.meal-editor'),line=>{const [n,p]=line.querySelectorAll('input');return [n.value.trim(),Math.round(Number(p.value)*100)]});
-  details.team=Number(fields.team.value);details.base=Math.round(Number(fields.price.value)*100);
+  details.team=Number(fields.team.value);details.base=Math.round(Number(fields.price)*100);
   details.quota=fields.quota.value===''?'':Number(fields.quota.value);details.opened=fields.opened.checked;
   try{
    await adminCall('edit',{event:k,version:e.version,details});
