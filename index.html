@@ -31,7 +31,7 @@
 <main id="main" class="wrap"><noscript>Activez JavaScript pour remplir votre bulletin.</noscript></main>
 <footer><div class="wrap">AAPPMA Gundershoffen <span>Allée Frédéric Goetz · 67110 Gundershoffen</span></div></footer>
 <script>const SETTINGS = {
-  endpoint: 'https://script.google.com/macros/s/AKfycbw4GNkAfX35KJX7gjrxyes9ajDi1E4QMtLyYJZJ_f61SST9XRVT03CeaYeGteUn7k0t/exec',
+  endpoint: 'https://script.google.com/macros/s/AKfycbzMlfHMCMloxcESAQl0_xo3q06O6F9uT-bKNiRa8oI1bErKb-h2M0HqcJYZLCa8OtY/exec',
   openRules: 'assets/reglement-open.pdf#page=1',
   openVersion: 'open-2027-v2'
 };
@@ -835,7 +835,7 @@ function ruleControl(e){
  if(!e.rulesText){
   const btn=document.createElement('a');
   btn.className='btn';
-  btn.href=e.rules;link.target='_blank';link.rel='noopener';
+  btn.href=e.rules;btn.target='_blank';btn.rel='noopener';
   btn.textContent='Consulter et imprimer le règlement (PDF)';
   section.append(btn);return section;
  }
@@ -976,3 +976,4 @@ function mealFields(menu,values=[]){
 function noteField(){return '<label>Message à l’association (facultatif)<textarea name="note" maxlength="1000"></textarea></label>'}
 function signatureFields(){return '<fieldset><legend>Attestation du bulletin</legend><p>Je certifie que les renseignements fournis sont exacts.</p><div class="grid"><label>Fait à<input name="signedAt" maxlength="160" required></label><label>Date<input type="date" value="'+today()+'" readonly></label><label>Signature (prénom et nom)<input name="signature" maxlength="160" required></label></div></fieldset>'}
 </script></body></html>
+```[cite: 1]
