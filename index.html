@@ -164,7 +164,7 @@ address{font-style:normal;margin-top:1rem}
 
 <script>
 const SETTINGS = {
-  endpoint: 'https://script.google.com/macros/s/AKfycbx1G1dU_WMatr33nro5i-e6zEVK4IFA7b3UcsSUL9VdahB142dpkhJQI9EkT-CNM3_u/exec',
+  endpoint: 'https://script.google.com/macros/s/AKfycbxqvJxe2VQkrSX0R0Unb4nyCxf8REixCEXmFbAOrmiojxA5HOcSrRkMIyk2ix59TUpP/exec',
   openRules: 'assets/reglement-open.pdf#page=1',
   openVersion: 'open-2027-v2'
 };
@@ -240,7 +240,7 @@ const EVENTS = {
     signDate: '2027-09-26',
     base: 16000,
     start: 'Samedi · Accueil à 5 h 45 et tirage à 6 h 15 au plus tard',
-    hours: 'Emmanchement et/ou feeder. Chaque équipe change d’étang le dimanche. Pêche de 8 h à 12 h et de 14 h à 18 h. Repas du samedi midi et du dimanche midi, café et dessert inclus. Inscription non remboursable. Samedi soir, tartes flambées ouvertes à tous, sur place ou à emporter. Une inscription couvre les deux pêcheurs.',
+    hours: 'Pêche de 8 h à 12 h et de 14 h à 18 h. Repas du samedi midi et du dimanche midi inclus pour les deux pêcheurs. Uniquement les repas de midi sont proposés en supplément.',
     meals: [
       ['Samedi midi · Repas supplémentaire', 1500],
       ['Dimanche midi · Repas supplémentaire', 1500]
@@ -292,6 +292,21 @@ function today() {
   const d = new Date();
   return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
 }
+function isTeamEvent(e) {
+  return Number(e?.team) === 2;
+}
+function formatLabel(e) {
+  return isTeamEvent(e) ? 'Équipe de 2 (2 pêcheurs)' : 'Individuel (1 pêcheur)';
+}
+function mealNoteText(eventKey, e) {
+  if (eventKey === 'open') {
+    return 'À noter : les repas de midi des deux pêcheurs sont inclus dans l’inscription. Seuls les repas de midi pour des personnes supplémentaires sont à indiquer ici.';
+  }
+  if (isTeamEvent(e)) {
+    return 'À noter : les repas des deux pêcheurs sont déjà inclus dans l’inscription. Indiquez ici uniquement les repas pour des personnes supplémentaires.';
+  }
+  return 'À noter : le repas du pêcheur est déjà inclus dans l’inscription. Indiquez ici uniquement les repas pour des personnes supplémentaires.';
+}
 
 function eventSortTimestamp(e) {
   if (e && typeof e.signDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(e.signDate)) {
@@ -338,7 +353,8 @@ function availability(k) {
   if (!a.opened) return 'Inscriptions fermées';
   if (a.free === 0) return 'Complet';
   if (a.free === null) return 'Inscriptions ouvertes';
-  return a.free + ' place' + (a.free > 1 ? 's' : '') + ' disponible' + (a.free > 1 ? 's' : '');
+  const unit = isTeamEvent(EVENTS[k]) ? 'équipe' : 'place';
+  return a.free + ' ' + unit + (a.free > 1 ? 's' : '') + ' disponible' + (a.free > 1 ? 's' : '');
 }
 function closed(k) {
   const a = capacity[k];
@@ -472,22 +488,25 @@ function home() {
     '<section class="hero"><div><p class="eyebrow">AAPPMA · Gundershoffen</p><h1>Les concours de pêche</h1><p>Choisissez votre épreuve pour vous préinscrire en ligne ou finalisez votre bulletin avec votre code personnel.</p></div><img src="assets/breitmatt.webp" alt="Carpe à la surface d’un étang"></section>' +
     '<div class="home-actions"><a class="btn" href="#mon-inscription">Gérer mon inscription avec mon code</a></div>' +
     '<h2>Choisir un concours</h2><section class="cards">' +
-    sortedEventsEntries().map(([k, e]) =>
-      '<article class="card"><span class="eyebrow">' + esc(e.date) + '</span><h3>' + esc(e.title) + '</h3><span>' + esc(e.place) + '</span><p class="tag">' + e.format + ' · ' + euros(e.base) + (e.team === 2 ? ' par équipe' : ' par pêcheur') + '</p><span>' + availability(k) + '</span><a class="action" href="#' + k + '">' + (ready(e) && !closed(k) ? 'Se préinscrire' : 'Consulter les informations') + '</a><a href="#liste/' + k + '">Voir les inscrits</a></article>'
-    ).join('') +
+    sortedEventsEntries().map(([k, e]) => {
+      const team = isTeamEvent(e);
+      return '<article class="card"><span class="eyebrow">' + esc(e.date) + '</span><h3>' + esc(e.title) + '</h3><span>' + esc(e.place) + '</span><p class="tag">' + (team ? 'Équipe de 2' : 'Individuel') + ' · ' + euros(e.base) + (team ? ' par équipe' : ' par pêcheur') + '</p><span>' + availability(k) + '</span><a class="action" href="#' + k + '">' + (ready(e) && !closed(k) ? (team ? 'Préinscrire l’équipe' : 'Se préinscrire') : 'Consulter les informations') + '</a><a href="#liste/' + k + '">Voir les inscrits</a></article>';
+    }).join('') +
     '</section>';
 }
 
 function preParticipant(i, team) {
   const type = { mail: 'email' }, auto = { nom: 'family-name', prenom: 'given-name', mail: 'email' };
-  return '<fieldset><legend>' + (team === 2 ? 'Pêcheur ' + (i + 1) : 'Vos informations de préinscription') + '</legend><div class="grid">' +
+  const legend = team === 2 ? 'Pêcheur ' + (i + 1) + ' (équipe)' : 'Pêcheur (individuel)';
+  return '<fieldset><legend>' + legend + '</legend><div class="grid">' +
     PRE_FIELDS.map(([key, label]) => '<label class="' + (key === 'mail' ? 'wide' : '') + '">' + label + '<input required maxlength="160" type="' + (type[key] || 'text') + '" autocomplete="section-p' + i + ' ' + auto[key] + '" name="p' + i + '_' + key + '"></label>').join('') +
     '</div></fieldset>';
 }
 function participant(i, team) {
   const type = { mail: 'email', tel: 'tel' };
   const auto = { nom: 'family-name', prenom: 'given-name', adresse: 'street-address', cp: 'postal-code', ville: 'address-level2', tel: 'tel', mail: 'email' };
-  return '<fieldset><legend>' + (team === 2 ? 'Pêcheur ' + (i + 1) : 'Coordonnées du pêcheur') + '</legend><div class="grid">' +
+  const legend = team === 2 ? 'Pêcheur ' + (i + 1) + ' (équipe)' : 'Coordonnées du pêcheur (individuel)';
+  return '<fieldset><legend>' + legend + '</legend><div class="grid">' +
     FIELDS.map(([key, label]) => '<label class="' + (key === 'adresse' ? 'wide' : '') + '">' + label + '<input required maxlength="' + (key === 'tel' ? 25 : 160) + '" type="' + (type[key] || 'text') + '" autocomplete="section-p' + i + ' ' + auto[key] + '" name="p' + i + '_' + key + '"' + (key === 'tel' ? ' pattern="[+0-9 \\(\\).\\-]{6,25}"' : '') + '></label>').join('') +
     '</div></fieldset>';
 }
@@ -496,14 +515,20 @@ function formView(k) {
   const e = EVENTS[k];
   if (!e) { home(); return; }
   const available = ready(e) && !closed(k);
+  const team = isTeamEvent(e);
+  const introText = k === 'open'
+    ? 'Renseignez le nom, le prénom et l’adresse e-mail des deux pêcheurs de l’équipe. Après validation par l’association, vous recevrez votre code personnel pour finaliser votre bulletin (adresse, repas de midi supplémentaires et règlement).'
+    : (team
+      ? 'Renseignez le nom, le prénom et l’adresse e-mail des deux pêcheurs de l’équipe. Après validation par l’association, vous recevrez votre code personnel pour finaliser votre bulletin.'
+      : 'Renseignez votre nom, votre prénom et votre adresse e-mail. Après validation par l’association, vous recevrez votre code personnel pour finaliser votre bulletin.');
   main.innerHTML =
     '<a class="back" href="#">‹ Tous les concours</a>' +
-    '<section class="panel" id="eventHeaderPanel"><p class="eyebrow">' + esc(e.date) + '</p><h1>' + esc(e.title) + '</h1><p><strong>' + esc(e.place) + '</strong> · ' + e.format + '</p><p>' + esc(e.start) + '</p><p>' + esc(e.hours) + '</p><div id="preRulesWrap"></div><p style="margin-top:10px"><a href="#liste/' + k + '">Voir les inscrits</a></p></section>' +
+    '<section class="panel" id="eventHeaderPanel"><p class="eyebrow">' + esc(e.date) + '</p><h1>' + esc(e.title) + '</h1><p><strong>' + esc(e.place) + '</strong> · ' + formatLabel(e) + '</p><p>' + esc(e.start) + '</p><p>' + esc(e.hours) + '</p><div id="preRulesWrap"></div><p style="margin-top:10px"><a href="#liste/' + k + '">Voir les inscrits</a></p></section>' +
     (!available ? '<div class="warning">' + (ready(e) ? availability(k) + '.' : 'Le formulaire sera ouvert après publication du règlement de ce concours.') + ' Renseignements au <a href="tel:+33637703731">06.37.70.37.31</a>.</div>' : '') +
     (!SETTINGS.endpoint ? '<p class="warning">Les inscriptions en ligne ne sont pas encore activées. Renseignements au 06.37.70.37.31.</p>' : '') +
-    '<form id="registration"><div class="panel" style="background:#f0f7ef"><h2>Préinscription en ligne</h2><p>Renseignez uniquement votre nom, votre prénom et votre adresse e-mail. Après validation par l’association, vous recevrez votre code personnel pour finaliser votre bulletin (adresse, repas et règlement).</p></div>' +
+    '<form id="registration"><div class="panel" style="background:#f0f7ef"><h2>Préinscription en ligne · ' + (team ? 'Équipe de 2' : 'Individuel') + '</h2><p>' + esc(introText) + '</p></div>' +
     Array.from({ length: e.team }, (_, i) => preParticipant(i, e.team)).join('') +
-    '<p class="small">Votre prénom et votre nom figureront dans la liste publique des préinscrits.</p><button id="submit">Envoyer ma préinscription</button><p id="feedback" role="status"></p></form><section id="result" class="result" aria-live="polite"></section>';
+    '<p class="small">Le prénom et le nom ' + (team ? 'des pêcheurs' : 'du pêcheur') + ' figureront dans la liste publique des préinscrits.</p><button id="submit">' + (team ? 'Envoyer la préinscription d’équipe' : 'Envoyer ma préinscription') + '</button><p id="feedback" role="status"></p></form><section id="result" class="result" aria-live="polite"></section>';
   main.querySelector('#preRulesWrap').append(ruleControl(e));
   const f = document.querySelector('#registration');
   if (!available || !SETTINGS.endpoint) { f.hidden = true; return; }
@@ -685,7 +710,7 @@ async function listPage(k) {
     const n = data.teams.length;
     const quota = capacity[k]?.quota;
     const hasQuota = typeof quota === 'number' && quota > 0;
-    const unit = e.team === 2 ? (hasQuota || n > 1 ? 'équipes' : 'équipe') : (hasQuota || n > 1 ? 'inscrits' : 'inscrit');
+    const unit = isTeamEvent(e) ? (hasQuota || n > 1 ? 'équipes' : 'équipe') : (hasQuota || n > 1 ? 'inscrits' : 'inscrit');
     box.innerHTML = '<strong>' + (hasQuota ? n + '/' + quota : n) + ' ' + unit + '</strong>';
     const list = document.createElement('ol');
     for (const team of data.teams) {
@@ -788,15 +813,16 @@ async function renderAdminEvent() {
   try {
     if (!capacity[k]) await refreshCatalog();
     const state = capacity[k]; if (!state || typeof state.full !== 'boolean') throw Error('Mettez à jour Code.gs puis exécutez installer().');
+    const team = isTeamEvent(e);
     frame.innerHTML =
-      '<p><strong id="eventAvailability">' + esc(availability(k)) + '</strong></p>' +
+      '<p><strong id="eventAvailability">' + esc(availability(k)) + '</strong> · <span class="small">' + esc(formatLabel(e)) + '</span></p>' +
       '<button class="secondary" id="toggle">' + (state.full ? 'Retirer la mention « Complet »' : 'Marquer complet') + '</button> ' +
       '<a href="#liste/' + k + '">Voir la liste publique</a> ' +
       '<button type="button" class="danger" id="deleteEventBtn">Supprimer cet événement</button>' +
       '<p role="status" id="toggleMsg"></p>' +
-      '<form id="manual"><h2>Ajouter une inscription complète</h2>' +
+      '<form id="manual"><h2>Ajouter une inscription complète (' + (team ? 'Équipe de 2' : 'Individuel') + ')</h2>' +
       Array.from({ length: e.team }, (_, i) => '<fieldset><legend>Pêcheur ' + (i + 1) + '</legend><div class="grid"><label>Nom<input name="nom' + i + '" required maxlength="160"></label><label>Prénom<input name="prenom' + i + '" required maxlength="160"></label><label>Téléphone<input required type="tel" name="tel' + i + '" maxlength="25"></label><label>E-mail (facultatif)<input type="email" name="mail' + i + '" maxlength="160"></label></div></fieldset>').join('') +
-      '<fieldset><legend>Repas en supplément</legend>' + e.meals.map(([name, price], i) => '<label class="meal"><span>' + esc(name) + ' · ' + euros(price) + '</span><input type="number" min="0" max="99" step="1" value="0" name="meal' + i + '" required></label>').join('') + '</fieldset>' +
+      '<fieldset><legend>Repas en supplément</legend><p class="small" style="margin-bottom:8px">' + esc(mealNoteText(k, e)) + '</p>' + e.meals.map(([name, price], i) => '<label class="meal"><span>' + esc(name) + ' · ' + euros(price) + '</span><input type="number" min="0" max="99" step="1" value="0" name="meal' + i + '" required></label>').join('') + '</fieldset>' +
       '<div class="grid"><label>Paiement<select name="payment"><option>À préciser</option><option>Chèque</option><option>Virement</option><option>Espèces</option></select></label></div>' +
       '<p>Total <strong id="manualTotal"></strong></p><button type="submit">Ajouter à la liste</button><p role="status" id="manualMsg"></p></form>';
     editSettings(frame, k, e, state);
@@ -858,7 +884,7 @@ async function renderAdminEvent() {
 
 function eventEditor(box) {
   const panel = document.createElement('details'); panel.className = 'panel';
-  panel.innerHTML = '<summary>Ajouter un événement</summary><form><div class="grid"><label>Nom du concours<input name="title" maxlength="100" required></label><label>Lieu<input name="place" maxlength="160" required></label><label>Date de début<input name="day" type="date" required></label><label>Format<select name="team"><option value="1">Individuel · 1 pêcheur</option><option value="2">En américaine · 2 pêcheurs</option></select></label><label>Tarif par inscription (€)<input type="number" name="price" min="0" max="100000" step="0.01" required></label><label>Places (personnes ou équipes)<input name="quota" type="number" min="1" max="10000" required></label><label class="wide">Programme et horaires<textarea name="hours" maxlength="1500"></textarea></label><label class="wide">Règlement à lire et accepter<textarea name="rulesText" maxlength="8000" required></textarea></label></div><button type="submit">Créer et ouvrir les réservations</button><p role="status"></p></form>';
+  panel.innerHTML = '<summary>Ajouter un événement</summary><form><div class="grid"><label>Nom du concours<input name="title" maxlength="100" required></label><label>Lieu<input name="place" maxlength="160" required></label><label>Date de début<input name="day" type="date" required></label><label>Format<select name="team"><option value="1">Individuel · 1 pêcheur</option><option value="2">En équipe de 2 · 2 pêcheurs</option></select></label><label>Tarif par inscription (€)<input type="number" name="price" min="0" max="100000" step="0.01" required></label><label>Places (personnes ou équipes)<input name="quota" type="number" min="1" max="10000" required></label><label class="wide">Programme et horaires<textarea name="hours" maxlength="1500"></textarea></label><label class="wide">Règlement à lire et accepter<textarea name="rulesText" maxlength="8000" required></textarea></label></div><button type="submit">Créer et ouvrir les réservations</button><p role="status"></p></form>';
   box.prepend(panel); const f = panel.querySelector('form'); let attempt;
   f.onsubmit = async ev => {
     ev.preventDefault(); const button = f.querySelector('button[type="submit"]'); if (button.disabled) return; button.disabled = true;
@@ -887,7 +913,7 @@ function editSettings(frame, k, e, state) {
     '<label>Nom du concours<input name="title" maxlength="100" required></label>' +
     '<label>Lieu<input name="place" maxlength="160" required></label>' +
     '<label>Date ou période affichée<input name="date" maxlength="100" required></label>' +
-    '<label>Format<select name="team"><option value="1">Individuel</option><option value="2">En américaine</option></select></label>' +
+    '<label>Format<select name="team"><option value="1">Individuel (1 pêcheur)</option><option value="2">Équipe de 2 (2 pêcheurs)</option></select></label>' +
     '<label>Tarif par inscription (€)<input name="price" type="number" step="0.01" min="0" max="100000" required></label>' +
     '<label>Places disponibles au total (vide pour illimité)<input name="quota" type="number" min="0" max="10000"></label>' +
     '<label class="wide">Accueil et tirage<input name="start" maxlength="250"></label>' +
@@ -953,11 +979,11 @@ function editSettings(frame, k, e, state) {
 
 function prebookPanel(frame, event, e) {
   const panel = document.createElement('section'); panel.className = 'prebook-sheet';
-  const team = e.team === 2;
+  const team = isTeamEvent(e);
   const headings = Array.from({ length: e.team }, (_, i) => '<th scope="col">' + (team ? 'Pêcheur ' + (i + 1) : 'Pêcheur') + '</th>').join('');
   const cells = Array.from({ length: e.team }, (_, i) => '<td><label>Nom<input name="nom' + i + '" autocomplete="off" maxlength="160" ' + (i === 0 ? 'required' : '') + '></label><label>Prénom<input name="prenom' + i + '" autocomplete="off" maxlength="160"></label><label>E-mail<input type="email" name="mail' + i + '" autocomplete="off" maxlength="160"></label></td>').join('');
   panel.innerHTML =
-    '<h2>Préinscriptions & Codes personnels</h2>' +
+    '<h2>Préinscriptions & Codes personnels (' + (team ? 'Équipe de 2' : 'Individuel') + ')</h2>' +
     '<form><div class="pre-scroll"><table><caption>Ajouter manuellement ' + (team ? 'une équipe' : 'un pêcheur') + '</caption><thead><tr>' + headings + '</tr></thead><tbody><tr>' + cells + '</tr></tbody></table></div><button type="submit">Enregistrer ' + (team ? 'l’équipe' : 'le pêcheur') + '</button></form>' +
     '<p data-message role="status"></p><h3 data-count>Liste des inscrits et codes</h3>' +
     '<div class="pre-scroll"><table><thead><tr><th scope="col">N°</th>' + (event === 'enduro' ? '<th>Équipe & Code</th>' : headings) + '<th>Suivi & Bulletin</th></tr></thead><tbody data-rows></tbody></table></div>' +
@@ -1064,11 +1090,11 @@ function prebookPanel(frame, event, e) {
     let fieldsHtml = '';
     for (let i = 0; i < e.team; i++) {
       const p = players[i] || {};
-      fieldsHtml += '<fieldset><legend>' + (e.team === 2 ? 'Pêcheur ' + (i + 1) : 'Coordonnées du pêcheur') + '</legend><div class="grid">' +
+      fieldsHtml += '<fieldset><legend>' + (team ? 'Pêcheur ' + (i + 1) : 'Coordonnées du pêcheur') + '</legend><div class="grid">' +
         FIELDS.map(([kField, lbl]) => '<label class="' + (kField === 'adresse' ? 'wide' : '') + '">' + lbl + '<input name="p' + i + '_' + kField + '" value="' + esc(p[kField] || '') + '" maxlength="' + (kField === 'tel' ? 25 : 160) + '"></label>').join('') +
         '</div></fieldset>';
     }
-    let mealsHtml = menu.length ? '<fieldset><legend>Repas supplémentaires</legend>' + menu.map(([mName, mPrice], idx) => '<label class="meal"><span>' + esc(mName) + ' (' + euros(mPrice) + ')</span><input type="number" min="0" max="99" step="1" name="meal' + idx + '" value="' + Number(quantities[idx] || 0) + '"></label>').join('') + '</fieldset>' : '';
+    let mealsHtml = menu.length ? '<fieldset><legend>Repas supplémentaires</legend><p class="small" style="margin-bottom:8px">' + esc(mealNoteText(event, e)) + '</p>' + menu.map(([mName, mPrice], idx) => '<label class="meal"><span>' + esc(mName) + ' (' + euros(mPrice) + ')</span><input type="number" min="0" max="99" step="1" name="meal' + idx + '" value="' + Number(quantities[idx] || 0) + '"></label>').join('') + '</fieldset>' : '';
     const currentStatus = booking.status || 'À vérifier', currentPayment = booking.payment || 'À préciser', currentCashMode = booking.cashMode || CASH_MODES[0];
 
     editForm.innerHTML = fieldsHtml + mealsHtml +
@@ -1330,22 +1356,27 @@ function personalPage(selected = null) {
   };
 }
 
-function mealFields(menu, values = []) {
+function mealFields(eventKey, e, menu, values = []) {
   if (!menu.length) return '';
-  return '<fieldset><legend>Repas en supplément</legend>' + menu.map(([n, price], i) => '<label class="meal"><span>' + esc(n) + ' · ' + euros(price) + '</span><input type="number" step="1" min="0" max="99" required name="meal' + i + '" value="' + Number(values?.[i] || 0) + '"></label>').join('') + '</fieldset>';
+  const legend = eventKey === 'open' ? 'Repas de midi en supplément' : 'Repas en supplément';
+  return '<fieldset><legend>' + legend + '</legend>' +
+    '<p class="small" style="margin-bottom:10px">' + esc(mealNoteText(eventKey, e)) + '</p>' +
+    menu.map(([n, price], i) => '<label class="meal"><span>' + esc(n) + ' · ' + euros(price) + '</span><input type="number" step="1" min="0" max="99" required name="meal' + i + '" value="' + Number(values?.[i] || 0) + '"></label>').join('') +
+    '</fieldset>';
 }
 function noteField() { return '<label>Message à l’association (facultatif)<textarea name="note" maxlength="1000"></textarea></label>'; }
 function signatureFields() { return '<fieldset><legend>Attestation du bulletin</legend><p>Je certifie que les renseignements fournis sont exacts.</p><div class="grid"><label>Fait à<input name="signedAt" maxlength="160" required></label><label>Date<input type="date" value="' + today() + '" readonly></label><label>Signature (prénom et nom)<input name="signature" maxlength="160" required></label></div></fieldset>'; }
 
 function personalForm(event, code, data, selection) {
   const e = EVENTS[event], people = data.people || [data.person], menu = data.menu || e.meals;
+  const team = isTeamEvent(e);
   main.innerHTML =
     backLink +
-    '<section class="panel"><h1>' + esc(e.title) + '</h1><p>' + esc(e.date) + '</p><div id="personalRules"></div></section>' +
+    '<section class="panel"><h1>' + esc(e.title) + '</h1><p>' + esc(e.date) + ' · ' + esc(formatLabel(e)) + '</p><div id="personalRules"></div></section>' +
     '<form id="registration">' +
     people.map((_, i) => participant(i, people.length)).join('') +
-    (data.captain ? mealFields(menu, data.quantities) + '<div class="summary"><span>Total à régler</span><strong data-total></strong></div>' + paymentFieldset(data.payment || '', data.cashMode || '') : '<p>Le premier pêcheur réserve les repas supplémentaires et choisit le paiement pour l’équipe.</p>') +
-    people.map((p, i) => '<div class="accept-row"><label class="check"><input type="checkbox" name="accept' + i + '" required><span>' + (people.length === 2 ? 'Pêcheur ' + (i + 1) + ' · ' : '') + 'J’accepte le règlement de ce concours.</span></label>' + quickRuleButton(e) + '</div>').join('') +
+    (data.captain ? mealFields(event, e, menu, data.quantities) + '<div class="summary"><span>Total à régler</span><strong data-total></strong></div>' + paymentFieldset(data.payment || '', data.cashMode || '') : '<p>Le premier pêcheur de l’équipe réserve les repas supplémentaires et choisit le paiement pour l’équipe.</p>') +
+    people.map((p, i) => '<div class="accept-row"><label class="check"><input type="checkbox" name="accept' + i + '" required><span>' + (team ? 'Pêcheur ' + (i + 1) + ' (équipe) · ' : '') + 'J’accepte le règlement de ce concours.</span></label>' + quickRuleButton(e) + '</div>').join('') +
     signatureFields() + noteField() +
     '<button type="submit">Envoyer le bulletin</button><p role="status"></p></form><section id="result"></section>';
 
