@@ -11,11 +11,17 @@
 .prebook-sheet th,.prebook-sheet td{padding:.65rem .8rem;border-bottom:1px solid #d5dfd9;vertical-align:top}
 .prebook-sheet th{color:#174637;background:#edf3ee}
 .prebook-sheet tbody tr:nth-child(even){background:#f8faf8}
-.prebook-sheet td label{margin:.25rem 0}.prebook-sheet input{width:100%;min-width:0}
+.prebook-sheet td label{margin:.25rem 0}.prebook-sheet input,.prebook-sheet select,.prebook-sheet textarea{width:100%;min-width:0}
 .prebook-sheet form{padding:1rem;background:#f8faf8;border:1px solid #d5dfd9;border-radius:.55rem}
 .prebook-sheet .pre-copy{display:inline-block;font-size:.85rem;padding:.24rem .55rem;margin:.35rem 0 0}
 .pre-scroll{overflow:auto}.pre-import{margin-top:1.2rem}
 .code-pill{display:inline-block;background:#123d34;color:#f3cb86;font-family:monospace;font-size:1rem;font-weight:bold;letter-spacing:.08em;padding:4px 9px;border-radius:6px;margin:4px 6px 4px 0;user-select:all}
+.bulletin-details{margin-top:.45rem}
+.bulletin-edit-form{margin-top:.6rem;padding:12px!important;background:#fff!important;border:1px solid #bccbbf!important;border-radius:8px;min-width:290px}
+.bulletin-edit-form fieldset{padding:12px;margin:10px 0;background:#f8faf8}
+.bulletin-edit-form legend{font-size:1.05rem}
+.bulletin-edit-form input,.bulletin-edit-form select{padding:7px 9px;font-size:.92rem}
+.bulletin-edit-form .meal input{width:68px}
 @media(max-width:600px){#adminContent>#logout{float:none;margin:0}.prebook-sheet td,.prebook-sheet th{padding:.45rem}.prebook-sheet form{padding:.5rem}.prebook-sheet td{overflow-wrap:anywhere}}
 .finish-row{display:flex;align-items:center;justify-content:space-between;gap:.7rem;flex-wrap:wrap;padding:.45rem 0}.finish-row button{font-size:.9rem;padding:.45rem .8rem}.panel li+li{border-top:1px solid #d5dfd9}
 [hidden]{display:none!important}.meal-editor{display:grid;grid-template-columns:2fr 1fr auto;align-items:end;gap:.5rem}.meal-editor label{min-width:0}
@@ -306,7 +312,7 @@ function editSettings(frame,k,e,state){
   if(button.disabled)return;button.disabled=true;
   const details=Object.fromEntries(new FormData(form));
   details.meals=Array.from(menus.querySelectorAll('.meal-editor'),line=>{const [n,p]=line.querySelectorAll('input');return [n.value.trim(),Math.round(Number(p.value)*100)]});
-  details.team=Number(fields.team.value);details.base=Math.round(Number(fields.price)*100);
+  details.team=Number(fields.team.value);details.base=Math.round(Number(fields.price.value)*100);
   details.quota=fields.quota.value===''?'':Number(fields.quota.value);details.opened=fields.opened.checked;
   try{
    await adminCall('edit',{event:k,version:e.version,details});
@@ -322,7 +328,7 @@ function prebookPanel(frame,event,e){
  const team=e.team===2;
  const headings=Array.from({length:e.team},(_,i)=>'<th scope="col">'+(team?'Pêcheur '+(i+1):'Pêcheur')+'</th>').join('');
  const cells=Array.from({length:e.team},(_,i)=>'<td><label>Nom<input name="nom'+i+'" autocomplete="off" maxlength="160" '+(i===0?'required':'')+'></label><label>Prénom<input name="prenom'+i+'" autocomplete="off" maxlength="160"></label><label>E-mail<input type="email" name="mail'+i+'" autocomplete="off" maxlength="160"></label></td>').join('');
- panel.innerHTML='<h2>Préinscriptions & Codes personnels</h2><form><div class="pre-scroll"><table><caption>Ajouter manuellement '+(team?'une équipe':'un pêcheur')+'</caption><thead><tr>'+headings+'</tr></thead><tbody><tr>'+cells+'</tr></tbody></table></div><button type="submit">Enregistrer '+(team?'l’équipe':'le pêcheur')+'</button></form><p data-message role="status"></p><h3 data-count>Liste des inscrits et codes</h3><div class="pre-scroll"><table><thead><tr><th scope="col">N°</th>'+(event==='enduro'?'<th>Équipe & Code</th>':headings)+'<th>Suivi</th></tr></thead><tbody data-rows></tbody></table></div><p data-load role="status"></p><details class="pre-import"><summary>Importer une liste existante</summary><label>Classeur Excel (.xlsx) ou liste privée (.json)<input type="file" accept=".xlsx,.json" data-file></label></details>';
+ panel.innerHTML='<h2>Préinscriptions & Codes personnels</h2><form><div class="pre-scroll"><table><caption>Ajouter manuellement '+(team?'une équipe':'un pêcheur')+'</caption><thead><tr>'+headings+'</tr></thead><tbody><tr>'+cells+'</tr></tbody></table></div><button type="submit">Enregistrer '+(team?'l’équipe':'le pêcheur')+'</button></form><p data-message role="status"></p><h3 data-count>Liste des inscrits et codes</h3><div class="pre-scroll"><table><thead><tr><th scope="col">N°</th>'+(event==='enduro'?'<th>Équipe & Code</th>':headings)+'<th>Suivi & Bulletin</th></tr></thead><tbody data-rows></tbody></table></div><p data-load role="status"></p><details class="pre-import"><summary>Importer une liste existante</summary><label>Classeur Excel (.xlsx) ou liste privée (.json)<input type="file" accept=".xlsx,.json" data-file></label></details>';
  frame.append(panel);
  const form=panel.querySelector('form'),out=panel.querySelector('[data-message]');
  const tbody=panel.querySelector('[data-rows]'),load=panel.querySelector('[data-load]');
@@ -358,14 +364,22 @@ function prebookPanel(frame,event,e){
  panel.append(others);others.hidden=true;
  function otherCodes(bookings){
   while(others.children.length>1)others.lastElementChild.remove();
-  for(const booking of bookings)for(const ticket of booking.tickets){
-   const row=document.createElement('div'),left=document.createElement('span'),badge=document.createElement('span'),btn=document.createElement('button');
-   row.className='finish-row';
-   badge.className='code-pill';badge.textContent=ticket.code;
-   left.append(document.createTextNode(ticket.name+' '),badge);
-   btn.type='button';btn.className='secondary';btn.textContent='Copier';
-   btn.onclick=async()=>{try{await navigator.clipboard.writeText(ticket.code);btn.textContent='Copié !'}catch{window.prompt('Code personnel de '+ticket.name,ticket.code)}};
-   row.append(left,btn);if(ticket===booking.tickets[0])actions(row,booking);others.append(row);
+  for(const booking of bookings){
+   const block=document.createElement('div');
+   block.style.borderTop='1px solid #d5dfd9';block.style.padding='10px 0';
+   for(const ticket of booking.tickets){
+    const row=document.createElement('div'),left=document.createElement('span'),badge=document.createElement('span'),btn=document.createElement('button');
+    row.className='finish-row';
+    badge.className='code-pill';badge.textContent=ticket.code;
+    left.append(document.createTextNode(ticket.name+' '),badge);
+    btn.type='button';btn.className='secondary';btn.textContent='Copier';
+    btn.onclick=async()=>{try{await navigator.clipboard.writeText(ticket.code);btn.textContent='Copié !'}catch{window.prompt('Code personnel de '+ticket.name,ticket.code)}};
+    row.append(left,btn);block.append(row);
+   }
+   const editZone=document.createElement('div');
+   actions(editZone,booking);
+   block.append(editZone);
+   others.append(block);
   }
   others.hidden=!bookings.length;
  }
@@ -376,13 +390,101 @@ function prebookPanel(frame,event,e){
   const label={draft:'Préinscrit (code à envoyer)',partial:'Équipe en cours de saisie',pending:'Bulletin reçu · À valider',validated:'Inscription validée'};
   const st=document.createElement('div');st.style.fontWeight='bold';st.textContent=label[state];
   cell.append(st);
-  if(booking.reference||booking.note||booking.meals||booking.payment){
-   const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Détail du bulletin';details.append(summary);
-   for(const text of [booking.reference?'Réf. paiement : '+booking.reference:'',booking.payment&&booking.payment!=='À préciser'?'Paiement : '+booking.payment+' · '+euros(Math.round(100*booking.amount)):'',booking.meals,booking.note?'Message : '+booking.note:'']){
-    if(text){const p=document.createElement('p');p.textContent=text;details.append(p)}
-   }
-   cell.append(details);
+
+  const details=document.createElement('details');
+  details.className='bulletin-details';
+  const summary=document.createElement('summary');
+  summary.textContent='Détail et modification du bulletin';
+  details.append(summary);
+
+  const infoBox=document.createElement('div');
+  infoBox.className='small';
+  infoBox.style.margin='8px 0';
+  const infoLines=[
+   booking.id?'Dossier : '+booking.id:'',
+   booking.reference?'Réf. paiement : '+booking.reference:'',
+   booking.payment&&booking.payment!=='À préciser'?'Paiement : '+booking.payment+' · '+euros(Math.round(100*booking.amount)):'',
+   booking.meals?'Repas : '+booking.meals:''
+  ].filter(Boolean);
+  infoLines.forEach(txt=>{const p=document.createElement('p');p.style.margin='2px 0';p.textContent=txt;infoBox.append(p)});
+  details.append(infoBox);
+
+  const editForm=document.createElement('form');
+  editForm.className='bulletin-edit-form';
+  const players=booking.players||[];
+  const menu=booking.menu||e.meals||[];
+  const quantities=booking.quantities||menu.map(()=>0);
+  const baseCents=booking.base??e.base;
+
+  let fieldsHtml='';
+  for(let i=0;i<e.team;i++){
+   const p=players[i]||{};
+   fieldsHtml+='<fieldset><legend>'+(e.team===2?'Pêcheur '+(i+1):'Coordonnées du pêcheur')+'</legend><div class="grid">'+
+    FIELDS.map(([kField,lbl])=>'<label class="'+(kField==='adresse'?'wide':'')+'">'+lbl+'<input name="p'+i+'_'+kField+'" value="'+esc(p[kField]||'')+'" maxlength="'+(kField==='tel'?25:160)+'"></label>').join('')+
+    '</div></fieldset>';
   }
+
+  let mealsHtml='';
+  if(menu.length){
+   mealsHtml='<fieldset><legend>Repas supplémentaires</legend>'+
+    menu.map(([mName,mPrice],idx)=>'<label class="meal"><span>'+esc(mName)+' ('+euros(mPrice)+')</span><input type="number" min="0" max="99" step="1" name="meal'+idx+'" value="'+Number(quantities[idx]||0)+'"></label>').join('')+
+    '</fieldset>';
+  }
+
+  const currentStatus=booking.status||'À vérifier';
+  const currentPayment=booking.payment||'À préciser';
+
+  editForm.innerHTML=fieldsHtml+mealsHtml+
+   '<div class="grid">'+
+   '<label>Mode de paiement<select name="payment">'+
+   ['À préciser','Chèque','Virement'].map(opt=>'<option value="'+opt+'"'+(currentPayment===opt?' selected':'')+'>'+opt+'</option>').join('')+
+   '</select></label>'+
+   '<label>Statut du dossier<select name="status">'+
+   ['À vérifier','Confirmée','Annulée'].map(opt=>'<option value="'+opt+'"'+(currentStatus===opt?' selected':'')+'>'+opt+'</option>').join('')+
+   '</select></label>'+
+   '</div>'+
+   '<label style="margin-top:8px">Message / Note<textarea name="note" rows="2" maxlength="1000">'+esc(booking.note||'')+'</textarea></label>'+
+   '<p style="margin:8px 0">Total calculé : <strong data-edit-total>'+euros(totalCents({base:baseCents,meals:menu},quantities))+'</strong></p>'+
+   '<button type="submit">Enregistrer les modifications</button>'+
+   '<p data-edit-status role="status" class="small"></p>';
+
+  const updateEditTotal=()=>{
+   const q=menu.map((_,idx)=>Number(editForm.elements['meal'+idx]?.value||0));
+   editForm.querySelector('[data-edit-total]').textContent=euros(totalCents({base:baseCents,meals:menu},q));
+  };
+  editForm.oninput=updateEditTotal;
+
+  editForm.onsubmit=async ev=>{
+   ev.preventDefault();
+   const btn=editForm.querySelector('button[type="submit"]');
+   const stMsg=editForm.querySelector('[data-edit-status]');
+   if(btn.disabled)return;
+   btn.disabled=true;
+   stMsg.textContent='Enregistrement en cours…';
+   try{
+    const updatedPlayers=Array.from({length:e.team},(_,i)=>Object.fromEntries(FIELDS.map(([kField])=>[kField,editForm.elements['p'+i+'_'+kField].value.trim()])));
+    const updatedMeals=menu.map((_,idx)=>Number(editForm.elements['meal'+idx]?.value||0));
+    await adminCall('adminUpdateBooking',{
+     event,
+     id:booking.id,
+     people:updatedPlayers,
+     meals:updatedMeals,
+     payment:editForm.elements.payment.value,
+     status:editForm.elements.status.value,
+     note:editForm.elements.note.value.trim()
+    });
+    listMemory.delete(event);
+    stMsg.textContent='Bulletin mis à jour !';
+    await reload();
+   }catch(err){
+    stMsg.textContent=err.message;
+    btn.disabled=false;
+   }
+  };
+
+  details.append(editForm);
+  cell.append(details);
+
   for(const [decision,title] of [['validate','Valider le paiement reçu'],['reset','Rouvrir pour correction']]){
    if(decision==='validate'?state!=='pending':state==='draft')continue;
    const b=document.createElement('button');b.type='button';b.className='pre-copy';b.textContent=title;cell.append(b);
