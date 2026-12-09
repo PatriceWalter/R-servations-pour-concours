@@ -700,12 +700,12 @@ function preParticipant(i,team){
 }
 function formView(k){
  const e=EVENTS[k],available=ready(e)&&!closed(k);
- main.innerHTML='<a class="back" href="#">‹ Tous les concours</a><section class="panel"><p class="eyebrow">'+esc(e.date)+'</p><h1>'+esc(e.title)+'</h1><p><strong>'+esc(e.place)+'</strong> · '+e.format+'</p><p>'+esc(e.start)+'</p><p>'+esc(e.hours)+'</p><a href="#liste/'+k+'">Voir les inscrits</a></section>'+
+ main.innerHTML='<a class="back" href="#">‹ Tous les concours</a><section class="panel" id="eventHeaderPanel"><p class="eyebrow">'+esc(e.date)+'</p><h1>'+esc(e.title)+'</h1><p><strong>'+esc(e.place)+'</strong> · '+e.format+'</p><p>'+esc(e.start)+'</p><p>'+esc(e.hours)+'</p><div id="preRulesWrap"></div><p style="margin-top:10px"><a href="#liste/'+k+'">Voir les inscrits</a></p></section>'+
  (!available?'<div class="warning">'+(ready(e)?availability(k)+'.':'Le formulaire sera ouvert après publication du règlement de ce concours.')+' Renseignements au <a href="tel:+33637703731">06 37 70 37 31</a>.</div>':'')+
  (!SETTINGS.endpoint?'<p class="warning">Les inscriptions en ligne ne sont pas encore activées. Renseignements au 06 37 70 37 31.</p>':'')+
  '<form id="registration"><div class="panel" style="background:#f0f7ef"><h2>Préinscription en ligne</h2><p>Renseignez uniquement votre nom, votre prénom et votre adresse e-mail. Après validation par l’association, vous recevrez votre code personnel pour finaliser votre bulletin (adresse, repas et règlement).</p></div>'+Array.from({length:e.team},(_,i)=>preParticipant(i,e.team)).join('')+
  '<p class="small">Votre prénom et votre nom figureront dans la liste publique des préinscrits.</p><button id="submit">Envoyer ma préinscription</button><p id="feedback" role="status"></p></form><section id="result" class="result" aria-live="polite"></section>';
- main.querySelector('section.panel').append(ruleControl(e));
+ main.querySelector('#preRulesWrap').append(ruleControl(e));
  const f=document.querySelector('#registration');if(!available||!SETTINGS.endpoint){f.hidden=true;return}
  f.addEventListener('submit',submit);
 }
@@ -785,16 +785,19 @@ startSite();
 function ruleControl(e){
  const section=document.createElement('div');
  if(!e.rulesText){
-  const link=document.createElement('a');
-  link.href=e.rules;link.target='_blank';link.rel='noopener';
-  link.textContent='Ouvrir et imprimer le règlement (PDF)';
-  section.append(link);return section;
+  const btn=document.createElement('a');
+  btn.className='btn';
+  btn.href=e.rules;btn.target='_blank';btn.rel='noopener';
+  btn.textContent='Consulter et imprimer le règlement (PDF)';
+  section.append(btn);return section;
  }
  const details=document.createElement('details'),summary=document.createElement('summary');
- summary.textContent='Lire le règlement';
- const text=document.createElement('p');text.style.whiteSpace='pre-wrap';text.textContent=e.rulesText;
+ summary.className='btn secondary';
+ summary.style.listStyle='none';
+ summary.textContent='Lire le règlement du concours';
+ const text=document.createElement('p');text.style.whiteSpace='pre-wrap';text.style.marginTop='10px';text.textContent=e.rulesText;
  details.append(summary,text);
- const print=document.createElement('button');print.type='button';print.className='secondary';print.textContent='Imprimer le règlement';
+ const print=document.createElement('button');print.type='button';print.className='btn secondary';print.textContent='Imprimer le règlement';
  print.onclick=()=>{
   const paper=window.open('','_blank');
   if(!paper){details.open=true;print.textContent='Autorisez la fenêtre d’impression, puis réessayez';return}
