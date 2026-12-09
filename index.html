@@ -135,21 +135,30 @@ async function listPage(k){
   for(const team of data.teams){
    const li=document.createElement('li');
    for(const member of team){
-    const row=document.createElement('div'),name=document.createElement('span'),button=document.createElement('button');
+    const row=document.createElement('div'),name=document.createElement('span');
     row.className='finish-row';name.textContent=member.name;
-    button.type='button';button.className='secondary';button.textContent='Finaliser l’inscription';
-    button.setAttribute('aria-label','Finaliser l’inscription de '+member.name);
     if(member.state==='validated'||member.state==='pending'){
      const badge=document.createElement('strong');badge.textContent=member.state==='validated'?'Inscription validée':'Bulletin reçu · En validation';
      row.append(name,badge);li.append(row);continue;
     }
-    const right=document.createElement('span');
-    const tag=document.createElement('span');tag.className='small';tag.style.marginRight='8px';tag.textContent='Préinscrit';
-    button.onclick=()=>personalPage({event:k,name:member.name,selection:member.selection});
-    right.append(tag,button);
-    row.append(name,right);li.append(row);
+    const tag=document.createElement('span');tag.className='small';tag.textContent='Préinscrit';
+    row.append(name,tag);li.append(row);
    }
    list.append(li);
+  }
+  if(hasQuota&&n<quota){
+   for(let i=n;i<quota;i++){
+    const li=document.createElement('li');
+    const row=document.createElement('div'),emptyName=document.createElement('span'),availTag=document.createElement('span');
+    row.className='finish-row';
+    emptyName.textContent='';
+    availTag.className='small';
+    availTag.style.fontStyle='italic';
+    availTag.textContent='(Place disponible)';
+    row.append(emptyName,availTag);
+    li.append(row);
+    list.append(li);
+   }
   }
   box.append(list);
  }
