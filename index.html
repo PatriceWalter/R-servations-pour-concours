@@ -127,7 +127,10 @@ async function listPage(k){
  function paint(data){
   if(!Array.isArray(data.teams))throw Error('La liste nécessite la nouvelle version du service Google des concours.');
   const n=data.teams.length;
-  box.innerHTML='<strong>'+n+' '+(e.team===2?'équipe':'inscrit')+(n>1?'s':'')+'</strong>';
+  const quota=capacity[k]?.quota;
+  const hasQuota=typeof quota==='number'&&quota>0;
+  const unit=e.team===2?(hasQuota||n>1?'équipes':'équipe'):(hasQuota||n>1?'inscrits':'inscrit');
+  box.innerHTML='<strong>'+(hasQuota?n+'/'+quota:n)+' '+unit+'</strong>';
   const list=document.createElement('ol');
   for(const team of data.teams){
    const li=document.createElement('li');
