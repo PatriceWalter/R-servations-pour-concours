@@ -146,7 +146,22 @@ address{font-style:normal;margin-top:1rem}
 #choose .badge-home{background:#ffedc5;color:#714200;border-radius:6px;padding:3px 7px;font-size:.78rem}
 .groups details{background:#f5faf7;border:1px solid #bacfc4;border-radius:12px;padding:14px;margin:16px 0}
 .groups button,#result button{margin:5px 5px 5px 0}
-.groups [data-list]{max-height:300px;overflow:auto}
+.groups [data-list]{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr));gap:7px;overflow:auto;align-content:start;padding:4px;min-height:60px}
+.groups [data-list] button{margin:0;white-space:normal;overflow-wrap:anywhere;width:100%;min-height:47px;text-align:left;background:#fff;color:#164537;border:1px solid #9dbbb1;padding:10px 12px}
+.groups [data-list] button[aria-pressed=true]{background:#175840;color:white}
+.groups [data-list] button[aria-pressed=true]::before{content:'✓  '}
+.groups [data-list] button.leader::after{content:'Responsable';display:block;font-size:.8rem;color:#ffe4a8}
+.group-dialog{width:min(670px,95vw);max-width:95vw;max-height:92dvh;border:0;background:#f8faf8;color:#143a2f;border-radius:14px;padding:18px;box-shadow:0 12px 54px #102e2544;white-space:normal}
+.group-dialog[open]{display:flex;flex-direction:column;gap:12px}
+.group-dialog::backdrop{background:#102e2599}
+.group-dialog header,.group-dialog footer{background:none;color:inherit;padding:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin:0;text-align:left}
+.group-dialog h2,.group-dialog p,.group-dialog button{margin:0}
+.group-dialog h2{font-size:1.28rem}
+.group-dialog textarea{min-height:120px;height:48dvh;font:15px/1.45 Arial,sans-serif;resize:vertical}
+.group-dialog [data-chef]{font-weight:bold;overflow-wrap:anywhere}
+.group-dialog button:disabled{opacity:.55;cursor:not-allowed}
+.group-dialog [role=status]{width:100%;overflow-wrap:anywhere}
+body:has(.group-dialog[open]){overflow:hidden}
 .groups summary{font-weight:bold;cursor:pointer}
 #coupon p{overflow-wrap:anywhere}
 @media print{#coupon{break-inside:auto}#coupon p{break-inside:avoid;margin:6pt 0}}
@@ -177,7 +192,7 @@ address{font-style:normal;margin-top:1rem}
 
 <script>
 const SETTINGS = {
-  endpoint: 'https://script.google.com/macros/s/AKfycbyggsBfU6L9ZbN4l3HUD-8832q2MkO_L7mPAeRL2Vr-QhQl8SpL7M-LIshhSymWtwv9/exec',
+  endpoint: 'https://script.google.com/macros/s/AKfycbyJLZ0uwkXV3Ze31v_kCLC0dURuG9SyqfRBOLA95KOWWAyxh9xeCZdOBD3zz0ed_m_Z/exec',
   openRules: 'assets/reglement-open.pdf#page=1',
   openVersion: 'open-2027-v2'
 };
@@ -1040,47 +1055,132 @@ function editSettings(frame, k, e, state) {
   };
 }
 
+const SITE_URL = 'https://patricewalter.github.io/R-servations-pour-concours/';
+function messageFisher(e,bookingId,playerName,code,baseCents){
+  const priceText = ((Number(baseCents ?? e.base ?? 0)) / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
+  const isTeam = Number(e.team) === 2;
+  const isOpen = String(e.title || '').toLowerCase().includes('open');
+  const mealInfoText = isOpen
+    ? 'À noter : les repas de midi des deux pêcheurs sont inclus dans l’inscription ; seuls les repas de midi pour des personnes supplémentaires sont à saisir dans la rubrique « Repas supplémentaire ».'
+    : (isTeam
+      ? 'À noter : les repas des deux pêcheurs sont déjà inclus dans l’inscription ; seuls les repas pour des personnes supplémentaires sont à saisir dans la rubrique « Repas supplémentaire ».'
+      : 'À noter : le repas du pêcheur est déjà inclus dans l’inscription ; seuls les repas pour des personnes supplémentaires sont à saisir dans la rubrique « Repas supplémentaire ».');
+
+  return [
+    'Bonjour ' + (playerName || 'pêcheur') + ',',
+    '',
+    'Votre préinscription pour le concours « ' + e.title + ' » est bien enregistrée auprès de l’AAPPMA Gundershoffen.',
+    'Pour finaliser votre bulletin d’inscription (coordonnées complètes, repas supplémentaires éventuels, acceptation du règlement et mode de paiement), rendez-vous sur le site et saisissez votre code personnel :',
+    '',
+    'CODE PERSONNEL : ' + code,
+    '',
+    mealInfoText,
+    '',
+    '--- RÉCAPITULATIF DE VOTRE PRÉINSCRIPTION ---',
+    'Concours : ' + e.title,
+    'Date : ' + e.date,
+    'Lieu : ' + e.place,
+    'Format : ' + (isTeam ? 'Équipe de 2 (2 pêcheurs)' : 'Individuel (1 pêcheur)'),
+    'Tarif de base : ' + priceText,
+    'Référence dossier : ' + bookingId,
+    '',
+    'Accès direct au site : ' + SITE_URL + '#mon-inscription',
+    '(Sur la page d’accueil, cliquez sur « Gérer mon inscription avec mon code » puis saisissez votre code.)',
+    '',
+    'En cas de problème sur une réservation, veuillez contacter le 06.37.70.37.31.',
+    '',
+    'Sportivement,',
+    'AAPPMA Gundershoffen',
+    'Allée Frédéric Goetz · 67110 Gundershoffen'
+  ].join('\n');
+
+}
+function messageButton(makeText,group=false){
+ const btn=document.createElement('button');btn.type='button';btn.className='pre-copy';btn.textContent='Générer le message';
+ btn.onclick=()=>{
+  const modal=document.createElement('dialog');modal.className='group-dialog';modal.setAttribute('aria-label','Message à copier');
+  modal.innerHTML='<header><h2>Message à copier</h2><button type="button" class="secondary">Fermer</button></header><p></p><textarea aria-label="Message pour Messenger" readonly></textarea><footer><button type="button">Copier le message</button><span role="status"></span></footer>';
+  modal.querySelector('p').textContent=group?'Ce message contient tous les codes. Transmets-le uniquement au responsable.':'Copie ce message dans la conversation privée du pêcheur.';
+  const txt=modal.querySelector('textarea'),status=modal.querySelector('[role=status]');
+  txt.value=makeText();
+  modal.querySelector('header button').onclick=()=>modal.close();
+  modal.querySelector('footer button').onclick=async()=>{
+   let ok=false;
+   try{await navigator.clipboard.writeText(txt.value);ok=true;}catch{
+    txt.focus();txt.select();try{ok=document.execCommand('copy');}catch{}
+   }
+   status.textContent=ok?'Message copié.':'Texte sélectionné. Utilise la commande Copier.';
+  };
+  modal.onclose=()=>modal.remove();btn.after(modal);modal.showModal();
+ };
+ return btn;
+}
 function groupAdmin(box,event,bookings,reload){
  const name=b=>b.players.map(p=>[p.prenom,p.nom].filter(Boolean).join(' ')||'Nom manquant').join(' et ');
  const team=isTeamEvent(EVENTS[event]), selected=[];
- box.replaceChildren();
- const create=document.createElement('details');box.append(create);
- create.innerHTML='<summary>Créer un groupe de règlement</summary><p>Cochez d’abord la personne qui a fait les inscriptions. Elle recevra les codes par mail. Seuls les bulletins non transmis peuvent être regroupés.</p>'+
- (team?'<p>Un code et un tarif par équipe. Le premier pêcheur de la première équipe sélectionnée est responsable. Si deux codes existaient, seul le premier restera actif.</p>':'')+
- '<div data-list></div><p data-chef></p><label>Mail du responsable<input type="email" required></label><button type="button">Créer le groupe</button><p role="status"></p>';
- const list=create.querySelector('[data-list]'),email=create.querySelector('input'),chef=create.querySelector('[data-chef]');
+ box.innerHTML='<button type="button" data-new-group>Créer un groupe</button><dialog class="group-dialog" aria-label="Créer un groupe"><header><h2>Créer un groupe</h2><button type="button" class="secondary">Retour</button></header><p data-info></p><input type="search" placeholder="Rechercher un pêcheur" aria-label="Rechercher un pêcheur"><div data-list></div><footer><div data-chef aria-live="polite"></div><button type="button" data-save>Enregistrer le groupe</button><div role="status"></div></footer></dialog>';
+ const create=box.querySelector('dialog'),submit=create.querySelector('[data-save]'),list=create.querySelector('[data-list]'),chef=create.querySelector('[data-chef]'),msg=create.querySelector('[role=status]'),search=create.querySelector('input'),rows=new Map();
+ create.querySelector('[data-info]').textContent=team?'Sélectionne les équipes. Le premier pêcheur de la première équipe choisie sera responsable. Un seul code par équipe.':'Clique sur le responsable en premier, puis sur les autres pêcheurs. Clique à nouveau sur un nom pour le retirer.';
+ box.querySelector('[data-new-group]').onclick=()=>create.showModal();
+ create.querySelector('header button').onclick=()=>create.close();
+ function updateChoice(){
+   for(const [b,row] of rows){
+    row.setAttribute('aria-pressed',String(selected.includes(b)));
+    row.classList.toggle('leader',b===selected[0]);
+   }
+   const n=selected.length,p=selected[0]?.players[0];
+   submit.disabled=n<(team?1:2);
+   chef.textContent=p?'Responsable · '+[p.prenom,p.nom].filter(Boolean).join(' ')+' · '+n+(team?' équipe':' pêcheur')+(n>1?'s':''):(team?'Sélectionne au moins une équipe.':'Sélectionne au moins deux pêcheurs.');
+   msg.textContent='';
+ }
  async function run(btn,action,args,msg){
    btn.disabled=true;msg.textContent='En cours…';
    try{await adminCall(action,{event,...args});listMemory.delete(event);
     if(action==='groupSend'){msg.textContent='Codes envoyés au responsable.';return;}
+    if(action==='groupCreate')create.close();
     await reload();
+    if(action==='groupCreate'&&box.isConnected){
+     const result=[...box.querySelectorAll('details')].find(x=>x.dataset.leader===args.leader);
+     if(result){result.open=true;result.querySelector('[role=status]').textContent='Groupe enregistré. Aucun message envoyé.';result.scrollIntoView({block:'center'});}
+    }
    }catch(err){msg.textContent=err.message;}finally{btn.disabled=false;}
  }
- for(const b of bookings.filter(b=>!b.group&&b.state==='draft')){
-  const label=document.createElement('label');label.className='check';label.innerHTML='<input type="checkbox">'+esc(name(b));list.append(label);
-  label.firstChild.onchange=()=>{
-   const old=selected[0];
-   if(label.firstChild.checked)selected.push(b);else selected.splice(selected.indexOf(b),1);
-   const p=selected[0]?.players[0];if(old!==selected[0])email.value=p?.mail||'';
-   chef.textContent=p?'Responsable · '+p.prenom+' '+p.nom+' · '+selected.length+' inscription(s)':'';
-  };
+ for(const b of bookings.filter(b=>!b.group&&b.state==='draft').sort((a,b)=>name(a).localeCompare(name(b),'fr'))){
+  const row=document.createElement('button');row.type='button';row.textContent=name(b);list.append(row);rows.set(b,row);
+  row.onclick=()=>{const i=selected.indexOf(b);if(i<0)selected.push(b);else selected.splice(i,1);updateChoice();};
  }
- if(!list.children.length)list.textContent='Aucun bulletin disponible.';
- create.querySelector('button').onclick=ev=>{
-  const msg=create.querySelector('[role=status]');
-  if(selected.length<(team?1:2)){msg.textContent='Sélectionnez au moins deux pêcheurs.';return;}
-  if(!email.reportValidity())return;
+ const empty=document.createElement('p');list.append(empty);
+ const norm=x=>x.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+ search.oninput=()=>{
+  let found=0;
+  for(const [b,row] of rows){row.hidden=!norm(name(b)).includes(norm(search.value));if(!row.hidden)found++;}
+  empty.hidden=!!found;empty.textContent=rows.size?'Aucun nom trouvé.':'Aucune préinscription disponible. Seuls les bulletins non transmis et sans groupe sont proposés.';
+ };
+ search.oninput();updateChoice();
+ submit.onclick=async()=>{
+  if(submit.disabled)return;
   if(team&&selected.some(b=>b.tickets.length>1)&&!confirm('Seul le premier code de chaque équipe restera actif. Continuer ?'))return;
-  run(ev.target,'groupCreate',{ids:selected.map(b=>b.id),leader:selected[0].id+'_0',to:email.value.trim()},msg);
+  for(const row of rows.values())row.disabled=true;
+  const first=selected[0];
+  await run(submit,'groupCreate',{ids:selected.map(b=>b.id),leader:first.id+'_0',to:first.players[0].mail||''},msg);
+  for(const row of rows.values())row.disabled=false;
  };
  const groups=new Map();
  for(const b of bookings)if(b.group){if(!groups.has(b.group))groups.set(b.group,[]);groups.get(b.group).push(b);}
  for(const [group,rs] of groups){
   const first=rs.find(b=>b.id+'_0'===b.leader)||rs[0],p=first.players[0];
-  const pane=document.createElement('details');box.append(pane);pane.open=true;
-  pane.innerHTML='<summary>Groupe de '+esc(p.prenom+' '+p.nom)+' · '+rs.length+' inscription(s)</summary><label>Adresse du responsable<input type="email" required value="'+esc(first.groupMail)+'"></label><button type="button" data-send>Envoyer les codes au responsable</button> <button type="button" class="secondary" data-remove>Dissocier le groupe</button><p role="status"></p>';
+  const pane=document.createElement('details');box.append(pane);pane.open=true;pane.dataset.leader=first.leader;
+  pane.innerHTML='<summary>Groupe de '+esc(p.prenom+' '+p.nom)+' · '+rs.length+' inscription(s)</summary><label>Adresse pour l’envoi par mail (facultative)<input type="email" placeholder="Adresse du responsable" value="'+esc(first.groupMail||'')+'"></label><button type="button" data-send>Envoyer les codes au responsable</button> <button type="button" class="secondary" data-remove>Dissocier le groupe</button><p role="status"></p>';
   const addr=pane.querySelector('input'),msg=pane.querySelector('[role=status]');
-  pane.querySelector('[data-send]').onclick=ev=>{if(addr.reportValidity()&&confirm('Envoyer tous les codes de ce groupe à '+addr.value+' ?'))run(ev.target,'groupSend',{group,to:addr.value.trim()},msg);};
+  const ordered=[first,...rs.filter(b=>b!==first)],e=EVENTS[event];
+  pane.querySelector('summary').after(messageButton(()=>[
+   'Bonjour '+[p.prenom,p.nom].filter(Boolean).join(' ')+',',
+   (team?'Voici les codes des équipes pour ':'Voici les codes individuels pour ')+e.title+' · '+e.date+'.',
+   'Chaque code donne accès à un seul bulletin. Transmettez uniquement son code à chaque pêcheur.','',
+   ...ordered.map(b=>name(b)+' — '+b.tickets[0].code),'',SITE_URL+'#mon-inscription',
+   'Complétez les bulletins et les repas avant de régler. Un pêcheur peut régler pour lui seul, tout le groupe ou les personnes de son choix.',
+   'Sportivement,','AAPPMA Gundershoffen'].join('\n'),true));
+  pane.querySelector('[data-send]').onclick=ev=>{if(!addr.value.trim()){msg.textContent='Saisis une adresse ou clique sur Générer le message.';addr.focus();return;}if(addr.reportValidity()&&confirm('Envoyer tous les codes de ce groupe à '+addr.value+' ?'))run(ev.target,'groupSend',{group,to:addr.value.trim()},msg);};
   pane.querySelector('[data-remove]').onclick=ev=>{if(confirm('Dissocier ces inscriptions ?'))run(ev.target,'groupRemove',{group},msg);};
   const pays=rs.flatMap(b=>b.payments||[]).filter(Boolean);
   for(const b of rs){
@@ -1112,7 +1212,7 @@ function prebookPanel(frame, event, e) {
     '<p data-load role="status"></p>' +
     '<details class="pre-import"><summary>Importer une liste existante</summary><label>Classeur Excel (.xlsx) ou liste privée (.json)<input type="file" accept=".xlsx,.json" data-file></label></details>';
   frame.append(panel);
-  const groups=document.createElement('section');groups.className='groups';panel.querySelector('[data-count]').before(groups);
+  const groups=document.createElement('section');groups.className='groups';panel.querySelector('h2').after(groups);
   const form = panel.querySelector('form'), out = panel.querySelector('[data-message]');
   const tbody = panel.querySelector('[data-rows]'), load = panel.querySelector('[data-load]');
 
@@ -1158,7 +1258,8 @@ function prebookPanel(frame, event, e) {
         copy.onclick = async () => { try { await navigator.clipboard.writeText(ticket.code); copy.textContent = 'Copié !'; setTimeout(() => copy.textContent = 'Copier', 2000); } catch { window.prompt('Code personnel de ' + ticket.name, ticket.code); } };
         const mailBtn = document.createElement('button'); mailBtn.type = 'button'; mailBtn.className = 'pre-copy'; mailBtn.textContent = 'Envoyer le code par mail';
         mailBtn.onclick = () => askAndSendCodeMail(mailBtn, booking, ticket, tIdx);
-        codeWrap.append(badge, copy, mailBtn);
+        codeWrap.append(badge,copy,messageButton(()=>messageFisher(e,booking.id,ticket.name,ticket.code,booking.base)));
+        if(ticket.mail)codeWrap.append(mailBtn);
         cell.append(name); if (mailInfo) cell.append(mailInfo); cell.append(codeWrap);
       });
       actions(row.insertCell(), booking);
@@ -1180,7 +1281,7 @@ function prebookPanel(frame, event, e) {
         btn.onclick = async () => { try { await navigator.clipboard.writeText(ticket.code); btn.textContent = 'Copié !'; } catch { window.prompt('Code personnel de ' + ticket.name, ticket.code); } };
         mailBtn.type = 'button'; mailBtn.className = 'secondary'; mailBtn.textContent = 'Envoyer le code par mail';
         mailBtn.onclick = () => askAndSendCodeMail(mailBtn, booking, ticket, tIdx);
-        const right = document.createElement('span'); right.append(btn, mailBtn);
+        const right = document.createElement('span'); right.append(btn,messageButton(()=>messageFisher(e,booking.id,ticket.name,ticket.code,booking.base)));if(ticket.mail)right.append(mailBtn);
         row.append(left, right); block.append(row);
       });
       const editZone = document.createElement('div'); actions(editZone, booking); block.append(editZone);
