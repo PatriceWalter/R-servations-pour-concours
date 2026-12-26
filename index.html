@@ -137,6 +137,13 @@ address{font-style:normal;margin-top:1rem}
  #coupon{font:11pt Arial,sans-serif;padding:0!important}
  #coupon h2{font-size:15pt}
 }
+#choose{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr));gap:10px;margin:12px 0 24px}
+#choose button{display:flex;flex-direction:column;align-items:flex-start;gap:5px;text-align:left;background:#f6faf7;border:1px solid #aec5b9;color:#153b32;white-space:normal;overflow-wrap:anywhere;min-width:0;padding:14px;line-height:1.35}
+#choose button:hover{border-color:#196048}
+#choose button[aria-pressed=true]{background:#164b3c;color:white;border-color:#164b3c}
+#choose small{font-weight:500;font-size:.86rem}
+#choose strong{margin-top:auto}
+#choose .badge-home{background:#ffedc5;color:#714200;border-radius:6px;padding:3px 7px;font-size:.78rem}
 </style>
 </head>
 <body>
@@ -410,6 +417,13 @@ function refreshCatalog() {
     catalogRequest = service(SETTINGS.endpoint).then(data => {
       if (!data.catalog || !data.events) throw Error('La nouvelle version du service doit être déployée.');
       for (const key of Object.keys(EVENTS)) delete EVENTS[key];
+      // Le service conserve le programme en texte libre. Le suffixe est retiré avant affichage.
+      for (const e of Object.values(data.catalog)) {
+        const flag = /(?:\r?\n)?\[AAPPMA:accueil:([01]):(prix|attente|masque)\]$/.exec(e.hours || '');
+        e.homeHidden = flag?.[1] === '1';
+        e.priceMode = flag?.[2] || 'prix';
+        if (flag) e.hours = e.hours.slice(0,flag.index);
+      }
       Object.assign(EVENTS, data.catalog);
       capacity = data.events;
       catalogReady = true;
@@ -484,13 +498,14 @@ function quickRuleButton(e) {
 }
 
 function home() {
+  const visible = SETTINGS.endpoint && !catalogReady ? [] : sortedEventsEntries().filter(([,e]) => !e.homeHidden);
   main.innerHTML =
     '<section class="hero"><div><p class="eyebrow">AAPPMA · Gundershoffen</p><h1>Les concours de pêche</h1><p>Choisissez votre épreuve pour vous préinscrire en ligne ou finalisez votre bulletin avec votre code personnel.</p></div><img src="assets/breitmatt.webp" alt="Carpe à la surface d’un étang"></section>' +
     '<div class="home-actions"><a class="btn" href="#mon-inscription">Gérer mon inscription avec mon code</a></div>' +
-    '<h2>Choisir un concours</h2><section class="cards">' +
-    sortedEventsEntries().map(([k, e]) => {
+    (visible.length ? '<h2>Choisir un concours</h2>' : catalogReady ? '<p>Aucun concours à afficher pour le moment.</p>' : '') + '<section class="cards">' +
+    visible.map(([k, e]) => {
       const team = isTeamEvent(e);
-      return '<article class="card"><span class="eyebrow">' + esc(e.date) + '</span><h3>' + esc(e.title) + '</h3><span>' + esc(e.place) + '</span><p class="tag">' + (team ? 'Équipe de 2' : 'Individuel') + ' · ' + euros(e.base) + (team ? ' par équipe' : ' par pêcheur') + '</p><span>' + availability(k) + '</span><a class="action" href="#' + k + '">' + (ready(e) && !closed(k) ? (team ? 'Préinscrire l’équipe' : 'Se préinscrire') : 'Consulter les informations') + '</a><a href="#liste/' + k + '">Voir les inscrits</a></article>';
+      return '<article class="card"><span class="eyebrow">' + esc(e.date) + '</span><h3>' + esc(e.title) + '</h3><span>' + esc(e.place) + '</span><p class="tag">' + (team ? 'Équipe de 2' : 'Individuel') + (e.priceMode === 'masque' ? '' : e.priceMode === 'attente' ? ' · Tarif en cours de définition' : ' · ' + euros(e.base) + (team ? ' par équipe' : ' par pêcheur')) + '</p><span>' + availability(k) + '</span><a class="action" href="#' + k + '">' + (ready(e) && !closed(k) ? (team ? 'Préinscrire l’équipe' : 'Se préinscrire') : 'Consulter les informations') + '</a><a href="#liste/' + k + '">Voir les inscrits</a></article>';
     }).join('') +
     '</section>';
 }
@@ -749,6 +764,15 @@ async function listPage(k) {
   }
 }
 
+function drawChoices() {
+  const box = document.querySelector('#choose');
+  if (!box) return;
+  box.innerHTML = sortedEventsEntries().map(([id,e]) =>
+    '<button type="button" data-event="'+esc(id)+'" aria-pressed="'+(selectedEvent===id)+'">'+
+    '<small>'+esc(e.date)+'</small><span>'+esc(e.title)+'</span>'+
+    '<strong>'+euros(e.base)+(isTeamEvent(e)?' / équipe':' / pêcheur')+'</strong>'+
+    (e.homeHidden?'<span class="badge-home">Masqué sur l’accueil</span>':'')+'</button>').join('');
+}
 function adminPage() {
   if (!adminSecret) {
     main.innerHTML = backLink +
@@ -783,27 +807,33 @@ function adminPage() {
   if (!Object.prototype.hasOwnProperty.call(EVENTS, selectedEvent) && entries.length) selectedEvent = entries[0][0];
   main.innerHTML = backLink + '<section class="panel"><h1>Administration</h1><div id="adminContent"></div></section>';
   const box = document.querySelector('#adminContent');
-  box.innerHTML = '<button class="secondary" id="logout">Se déconnecter</button><label>Concours<select id="choose">' + entries.map(([id, e]) => '<option value="' + id + '">' + esc(e.title) + ' (' + esc(e.date) + ')</option>').join('') + '</select></label><div id="eventAdmin"></div>';
+  box.innerHTML = '<button class="secondary" id="logout">Se déconnecter</button><h2>Choisir un concours</h2><div id="choose" role="group" aria-label="Concours"></div><div id="eventAdmin"></div>';
   const nav = document.createElement('nav');
   nav.className = 'admin-sections'; nav.setAttribute('aria-label', 'Rubriques administrateur');
   nav.innerHTML = '<button type="button" data-pre>Préinscriptions & Codes</button><button type="button" data-settings>Paramètres du concours</button>';
   box.prepend(nav);
   const area = box.querySelector('#eventAdmin'), choose = box.querySelector('#choose');
-  choose.value = selectedEvent;
+  drawChoices();
   let section = 'pre';
   function showSection() {
     const pre = section === 'pre';
     nav.querySelector('[data-pre]').setAttribute('aria-pressed', String(pre));
     nav.querySelector('[data-settings]').setAttribute('aria-pressed', String(!pre));
     area.replaceChildren();
-    if (!EVENTS[selectedEvent]) { area.textContent = 'Aucun événement disponible.'; return; }
+    if (!EVENTS[selectedEvent]) { area.textContent = 'Aucun événement disponible.'; eventEditor(area); return; }
     if (pre) { prebookPanel(area, selectedEvent, EVENTS[selectedEvent]); return; }
     renderAdminEvent();
   }
   nav.querySelector('[data-pre]').onclick = () => { if (section !== 'pre') { section = 'pre'; showSection(); } };
   nav.querySelector('[data-settings]').onclick = () => { if (section !== 'settings') { section = 'settings'; showSection(); } };
   box.querySelector('#logout').onclick = () => { adminSecret = ''; adminPage(); };
-  choose.onchange = () => { selectedEvent = choose.value; showSection(); };
+  choose.onclick = ev => {
+    const btn = ev.target.closest('button[data-event]');
+    if (!btn || btn.dataset.event === selectedEvent) return;
+    selectedEvent = btn.dataset.event;
+    for (const item of choose.children) item.setAttribute('aria-pressed',String(item === btn));
+    showSection();
+  };
   showSection();
 }
 
@@ -909,7 +939,7 @@ function eventEditor(box) {
 function editSettings(frame, k, e, state) {
   const form = document.createElement('form'); form.className = 'panel';
   form.innerHTML =
-    '<h2>Modifier le concours</h2><div class="grid">' +
+    '<h2>Modifier le concours</h2><p>Tarif actuel <strong>' + euros(e.base) + (isTeamEvent(e) ? ' par équipe' : ' par pêcheur') + '</strong></p><div class="grid">' +
     '<label>Nom du concours<input name="title" maxlength="100" required></label>' +
     '<label>Lieu<input name="place" maxlength="160" required></label>' +
     '<label>Date ou période affichée<input name="date" maxlength="100" required></label>' +
@@ -944,6 +974,26 @@ function editSettings(frame, k, e, state) {
   fields.price.value = Number(e.base || 0) / 100;
   fields.quota.value = state.quota ?? '';
   fields.opened.checked = Boolean(state.opened);
+  let hideEvent = !!e.homeHidden, hidePrice = e.priceMode === 'masque';
+  const display = document.createElement('fieldset');
+  display.innerHTML = '<legend>Affichage sur l’accueil</legend>' +
+    '<div style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" class="secondary" data-event-toggle></button><button type="button" class="secondary" data-price-toggle></button></div>' +
+    '<label class="check"><input type="checkbox" data-pending> Afficher « Tarif en cours de définition » à la place du prix</label>' +
+    '<p role="status" data-preview></p><p class="small">Ces options concernent uniquement l’accueil. Le montant saisi reste utilisé pour les inscriptions. Enregistre les modifications pour les appliquer.</p>';
+  form.querySelector('h2 + p').after(display);
+  const eventBtn = display.querySelector('[data-event-toggle]'), priceBtn = display.querySelector('[data-price-toggle]'), pending = display.querySelector('[data-pending]');
+  pending.checked = e.priceMode === 'attente';
+  function preview() {
+    eventBtn.textContent = hideEvent ? 'Réafficher le concours' : 'Masquer le concours';
+    priceBtn.textContent = hidePrice ? 'Réafficher le tarif' : 'Masquer le tarif';
+    const label = hidePrice ? 'Tarif masqué' : pending.checked ? 'Tarif en cours de définition' : euros(Math.round(Number(fields.price.value)*100)) + (fields.team.value === '2' ? ' par équipe' : ' par pêcheur');
+    display.querySelector('[data-preview]').textContent = (hideEvent ? 'Concours masqué' : 'Concours visible') + ' · ' + label;
+  }
+  eventBtn.onclick = () => { hideEvent = !hideEvent; preview(); };
+  priceBtn.onclick = () => { hidePrice = !hidePrice; pending.checked = false; preview(); };
+  pending.onchange = () => { hidePrice = false; preview(); };
+  fields.price.oninput = fields.team.onchange = preview;
+  preview();
 
   form.onsubmit = async ev => {
     ev.preventDefault();
@@ -960,16 +1010,22 @@ function editSettings(frame, k, e, state) {
     details.base = Math.round(Number(fields.price.value) * 100);
     details.quota = fields.quota.value === '' ? '' : Number(fields.quota.value);
     details.opened = fields.opened.checked;
+    const mode = hidePrice ? 'masque' : pending.checked ? 'attente' : 'prix';
+    details.hours = details.hours.trim();
+    if (hideEvent || mode !== 'prix') {
+      details.hours += (details.hours ? '\n' : '') + '[AAPPMA:accueil:' + Number(hideEvent) + ':' + mode + ']';
+    }
     try {
+      if (details.hours.length > 1500) throw Error('Raccourcis le programme de ' + (details.hours.length - 1500) + ' caractères pour enregistrer ces options.');
       await adminCall('edit', { event: k, version: e.version, details });
       await refreshCatalog();
+      drawChoices();
+      if (EVENTS[k]?.homeHidden !== hideEvent || EVENTS[k]?.priceMode !== mode) throw Error('Le service n’a pas confirmé les options d’affichage. Recharge la page.');
       if (form.isConnected) {
         await renderAdminEvent();
         const note = document.createElement('p'); note.setAttribute('role', 'status'); note.textContent = 'Modifications enregistrées.';
         if (selectedEvent === k) {
           document.querySelector('#eventAdmin')?.prepend(note);
-          const opt = document.querySelector('#choose option[value="' + k + '"]');
-          if (opt) opt.textContent = EVENTS[k].title + ' (' + EVENTS[k].date + ')';
         }
       }
     } catch (err) { msg.textContent = err.message; }
