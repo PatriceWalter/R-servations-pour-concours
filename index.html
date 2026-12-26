@@ -192,7 +192,7 @@ body:has(.group-dialog[open]){overflow:hidden}
 
 <script>
 const SETTINGS = {
-  endpoint: 'https://script.google.com/macros/s/AKfycbyJLZ0uwkXV3Ze31v_kCLC0dURuG9SyqfRBOLA95KOWWAyxh9xeCZdOBD3zz0ed_m_Z/exec',
+  endpoint: 'https://script.google.com/macros/s/AKfycby5F4dkzIYfJUR8AhU9Zo-AHABHHeY0kwgBUkaM6Sctgvr6ZmTMqSINZNqOUjANQuUq/exec',
   openRules: 'assets/reglement-open.pdf#page=1',
   openVersion: 'open-2027-v2'
 };
@@ -1056,6 +1056,51 @@ function editSettings(frame, k, e, state) {
 }
 
 const SITE_URL = 'https://patricewalter.github.io/R-servations-pour-concours/';
+function texteInscriptionGroupe(e,prenom,liste){
+  const equipe=Number(e.team)===2;
+  const exemple=liste.length>=3 ? [
+    '',
+    'Exemple : si vous souhaitez régler pour tout le groupe sauf pour '+(equipe?'l’équipe de ':'')+liste[liste.length-1].nom+', choisissez la troisième option. Cochez les autres '+(equipe?'équipes':'pêcheurs')+' et laissez la case de '+(equipe?'cette équipe':'ce pêcheur')+' décochée. '+(equipe?'Le responsable de cette équipe pourra alors régler avec le code de son équipe.':'Ce pêcheur pourra alors régler sa participation avec son propre code.')
+  ]:[];
+  return [
+    'Bonjour '+prenom+',','',
+    'Nous avons bien enregistré les préinscriptions de votre groupe. Merci de votre participation !','',
+    e.title,e.date,e.place,'',
+    'Vous recevez ce message parce que vous avez inscrit le groupe. Vous pouvez vous charger de tous les bulletins ou laisser '+(equipe?'chaque responsable d’équipe remplir le sien.':'chaque pêcheur remplir le sien.')+' Vous n’êtes pas obligé de régler pour tout le monde.','',
+    equipe?'1. Un code par équipe':'1. Un code par pêcheur','',
+    ...liste.map(x=>x.nom+' — '+x.code),'',
+    equipe?'Le premier pêcheur de chaque équipe est responsable de son bulletin. Un seul code permet de renseigner les coordonnées des deux coéquipiers. Le tarif s’applique à l’équipe entière.':'Chaque code donne accès au bulletin et aux coordonnées d’un seul pêcheur.',
+    'Conservez cette liste. Si vous laissez les autres participants remplir leur bulletin, envoyez en privé à chaque '+(equipe?'responsable le code de son équipe':'pêcheur son propre code')+' et le lien ci-dessous. Ne transférez pas la liste complète.','',
+    '2. Comment remplir un bulletin ?','',
+    SITE_URL+'#mon-inscription','',
+    'Ouvrez ce lien, saisissez le code correspondant et cliquez sur « Ouvrir ma fiche ». Le site retrouve automatiquement le concours associé à ce code.','',
+    'Vérifiez les noms et prénoms, puis complétez les coordonnées demandées (adresse, code postal, commune et téléphone). Si vous ne disposez pas d’une adresse mail, vous pouvez laisser ce champ vide.','',
+    'Dans la rubrique des repas, indiquez uniquement le nombre de repas supplémentaires à réserver. Laissez la quantité à zéro si vous ne souhaitez aucun supplément.','',
+    'Lisez le règlement, cochez la case d’acceptation'+(equipe?' pour chacun des deux pêcheurs':'')+', indiquez le lieu de signature dans « Fait à », puis saisissez votre prénom et votre nom dans « Signature ». Vérifiez les informations avant de cliquer sur « Envoyer le bulletin ».','',
+    'Si vous remplissez plusieurs bulletins, vous pouvez fermer la page de paiement après chaque envoi. Rouvrez ensuite le lien avec le code suivant. Les bulletins déjà envoyés restent enregistrés.','',
+    '3. Qui règle les inscriptions ?','',
+    'Avant de préparer un règlement groupé, attendez que tous les bulletins concernés soient envoyés. La personne qui règle doit ensuite rouvrir '+(equipe?'la fiche de son équipe avec le code de cette équipe.':'sa propre fiche avec son code personnel.')+' Si nécessaire, cliquez sur « Actualiser le groupe ».','',
+    'Choisissez votre mode de paiement, puis l’une des trois options suivantes.','',
+    '• « Ma participation uniquement » : vous réglez '+(equipe?'pour votre équipe seulement.':'uniquement votre inscription.')+' Les autres participants règlent de leur côté.','',
+    '• « La totalité des inscriptions du groupe » : vous effectuez un seul règlement pour tout le groupe. Cette option est disponible lorsque tous les bulletins sont envoyés et qu’aucune inscription n’est déjà prise en charge.','',
+    '• « Ma participation et celle des personnes cochées » : votre '+(equipe?'équipe est déjà sélectionnée. Cochez uniquement les autres équipes':'participation est déjà sélectionnée. Cochez uniquement les autres pêcheurs')+' que vous souhaitez inclure dans votre règlement.',
+    ...exemple,'',
+    'Si quelqu’un règle pour vous, envoyez simplement votre bulletin. Vous n’avez aucun paiement à effectuer. Une inscription déjà prise en charge ne peut pas être sélectionnée une deuxième fois.','',
+    '4. Comment obtenir votre bordereau ?','',
+    'Le total comprend les inscriptions sélectionnées et les repas supplémentaires réservés sur ces bulletins. Vérifiez les noms et le montant, puis cliquez sur « Confirmer et obtenir le bordereau ». Cette étape ne déclenche aucun prélèvement.','',
+    'Pour imprimer le document, cliquez sur « Imprimer le récapitulatif ». Pour le recevoir par mail, cochez « Recevoir le récapitulatif PDF par mail ». Vérifiez l’adresse proposée ou saisissez la vôtre si le champ est vide, puis cliquez sur « Envoyer le PDF ».','',
+    '5. Comment nous faire parvenir votre règlement ?','',
+    '• Par chèque : établissez un seul chèque du montant indiqué sur le bordereau, à l’ordre de l’AAPPMA Gundershoffen. Joignez le bordereau imprimé et envoyez le tout à l’adresse ci-dessous.','',
+    'AAPPMA Gundershoffen','Allée Frédéric Goetz','67110 Gundershoffen','',
+    '• Par virement : utilisez les coordonnées bancaires indiquées sur le bordereau et recopiez la référence de paiement dans le libellé du virement.','',
+    '• En espèces : joignez le bordereau à votre règlement et respectez le mode de dépôt choisi (remise à un membre de l’AAPPMA ou dépôt dans la boîte aux lettres de l’association). Aucun paiement en espèces sur place le jour du concours.','',
+    'L’association validera les inscriptions après réception et vérification du règlement. Vous pourrez suivre l’état de votre inscription en rouvrant votre fiche avec votre code.','',
+    'Pour toute question ou pour corriger un bulletin déjà envoyé, contactez-nous au 06 37 70 37 31.','',
+    'Au plaisir de vous retrouver au bord de l’eau !','',
+    'Sportivement,','L’équipe de l’AAPPMA de Gundershoffen'
+  ];
+}
+
 function messageFisher(e,bookingId,playerName,code,baseCents){
   const priceText = ((Number(baseCents ?? e.base ?? 0)) / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
   const isTeam = Number(e.team) === 2;
@@ -1173,13 +1218,7 @@ function groupAdmin(box,event,bookings,reload){
   pane.innerHTML='<summary>Groupe de '+esc(p.prenom+' '+p.nom)+' · '+rs.length+' inscription(s)</summary><label>Adresse pour l’envoi par mail (facultative)<input type="email" placeholder="Adresse du responsable" value="'+esc(first.groupMail||'')+'"></label><button type="button" data-send>Envoyer les codes au responsable</button> <button type="button" class="secondary" data-remove>Dissocier le groupe</button><p role="status"></p>';
   const addr=pane.querySelector('input'),msg=pane.querySelector('[role=status]');
   const ordered=[first,...rs.filter(b=>b!==first)],e=EVENTS[event];
-  pane.querySelector('summary').after(messageButton(()=>[
-   'Bonjour '+[p.prenom,p.nom].filter(Boolean).join(' ')+',',
-   (team?'Voici les codes des équipes pour ':'Voici les codes individuels pour ')+e.title+' · '+e.date+'.',
-   'Chaque code donne accès à un seul bulletin. Transmettez uniquement son code à chaque pêcheur.','',
-   ...ordered.map(b=>name(b)+' — '+b.tickets[0].code),'',SITE_URL+'#mon-inscription',
-   'Complétez les bulletins et les repas avant de régler. Un pêcheur peut régler pour lui seul, tout le groupe ou les personnes de son choix.',
-   'Sportivement,','AAPPMA Gundershoffen'].join('\n'),true));
+  pane.querySelector('summary').after(messageButton(()=>texteInscriptionGroupe(e,p.prenom||p.nom,ordered.map(b=>({nom:name(b),code:b.tickets[0].code}))).join('\n'),true));
   pane.querySelector('[data-send]').onclick=ev=>{if(!addr.value.trim()){msg.textContent='Saisis une adresse ou clique sur Générer le message.';addr.focus();return;}if(addr.reportValidity()&&confirm('Envoyer tous les codes de ce groupe à '+addr.value+' ?'))run(ev.target,'groupSend',{group,to:addr.value.trim()},msg);};
   pane.querySelector('[data-remove]').onclick=ev=>{if(confirm('Dissocier ces inscriptions ?'))run(ev.target,'groupRemove',{group},msg);};
   const pays=rs.flatMap(b=>b.payments||[]).filter(Boolean);
