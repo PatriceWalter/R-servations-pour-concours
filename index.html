@@ -144,6 +144,12 @@ address{font-style:normal;margin-top:1rem}
 #choose small{font-weight:500;font-size:.86rem}
 #choose strong{margin-top:auto}
 #choose .badge-home{background:#ffedc5;color:#714200;border-radius:6px;padding:3px 7px;font-size:.78rem}
+.groups details{background:#f5faf7;border:1px solid #bacfc4;border-radius:12px;padding:14px;margin:16px 0}
+.groups button,#result button{margin:5px 5px 5px 0}
+.groups [data-list]{max-height:300px;overflow:auto}
+.groups summary{font-weight:bold;cursor:pointer}
+#coupon p{overflow-wrap:anywhere}
+@media print{#coupon{break-inside:auto}#coupon p{break-inside:avoid;margin:6pt 0}}
 </style>
 </head>
 <body>
@@ -171,7 +177,7 @@ address{font-style:normal;margin-top:1rem}
 
 <script>
 const SETTINGS = {
-  endpoint: 'https://script.google.com/macros/s/AKfycbxqvJxe2VQkrSX0R0Unb4nyCxf8REixCEXmFbAOrmiojxA5HOcSrRkMIyk2ix59TUpP/exec',
+  endpoint: 'https://script.google.com/macros/s/AKfycbyggsBfU6L9ZbN4l3HUD-8832q2MkO_L7mPAeRL2Vr-QhQl8SpL7M-LIshhSymWtwv9/exec',
   openRules: 'assets/reglement-open.pdf#page=1',
   openVersion: 'open-2027-v2'
 };
@@ -532,9 +538,9 @@ function formView(k) {
   const available = ready(e) && !closed(k);
   const team = isTeamEvent(e);
   const introText = k === 'open'
-    ? 'Renseignez le nom, le prénom et l’adresse e-mail des deux pêcheurs de l’équipe. Après validation par l’association, vous recevrez votre code personnel pour finaliser votre bulletin (adresse, repas de midi supplémentaires et règlement).'
+    ? 'Le premier pêcheur est le responsable. Indiquez son adresse mail et les noms et prénoms des deux pêcheurs. Après validation par l’association, le responsable recevra un code unique pour l’équipe pour finaliser votre bulletin (adresse, repas de midi supplémentaires et règlement).'
     : (team
-      ? 'Renseignez le nom, le prénom et l’adresse e-mail des deux pêcheurs de l’équipe. Après validation par l’association, vous recevrez votre code personnel pour finaliser votre bulletin.'
+      ? 'Le premier pêcheur est le responsable. Indiquez son adresse mail et les noms et prénoms des deux pêcheurs. Après validation par l’association, le responsable recevra un code unique pour l’équipe pour finaliser votre bulletin.'
       : 'Renseignez votre nom, votre prénom et votre adresse e-mail. Après validation par l’association, vous recevrez votre code personnel pour finaliser votre bulletin.');
   main.innerHTML =
     '<a class="back" href="#">‹ Tous les concours</a>' +
@@ -546,6 +552,7 @@ function formView(k) {
     '<p class="small">Le prénom et le nom ' + (team ? 'des pêcheurs' : 'du pêcheur') + ' figureront dans la liste publique des préinscrits.</p><button id="submit">' + (team ? 'Envoyer la préinscription d’équipe' : 'Envoyer ma préinscription') + '</button><p id="feedback" role="status"></p></form><section id="result" class="result" aria-live="polite"></section>';
   main.querySelector('#preRulesWrap').append(ruleControl(e));
   const f = document.querySelector('#registration');
+  if(team&&f.elements.p1_mail){f.elements.p1_mail.required=false;f.elements.p1_mail.placeholder='Facultatif';}
   if (!available || !SETTINGS.endpoint) { f.hidden = true; return; }
   f.addEventListener('submit', submit);
 }
@@ -686,7 +693,7 @@ function drawResult(e, d, amount) {
 function drawPreResult(e, d) {
   document.querySelector('#registration').hidden = true;
   const result = document.querySelector('#result'); result.classList.add('panel');
-  result.innerHTML = '<p class="eyebrow">Préinscription enregistrée</p><h2>Demande transmise à l’association</h2><p><strong>' + esc(e.title) + '</strong> · ' + esc(e.date) + '</p><p>Participant' + (d.people.length > 1 ? 's' : '') + ' : <strong>' + d.people.map(p => esc(p.prenom + ' ' + p.nom)).join(' et ') + '</strong></p><p>Votre préinscription est bien prise en compte. L’AAPPMA Gundershoffen va vous transmettre votre <strong>code personnel</strong> par e-mail (' + d.people.map(p => esc(p.mail)).join(' / ') + ') afin de finaliser votre bulletin.</p><p><a class="btn" href="#liste/' + activeKey + '">Voir la liste des inscrits</a> <a class="btn secondary" href="#">Retour à l’accueil</a></p>';
+  result.innerHTML = '<p class="eyebrow">Préinscription enregistrée</p><h2>Demande transmise à l’association</h2><p><strong>' + esc(e.title) + '</strong> · ' + esc(e.date) + '</p><p>Participant' + (d.people.length > 1 ? 's' : '') + ' : <strong>' + d.people.map(p => esc(p.prenom + ' ' + p.nom)).join(' et ') + '</strong></p><p>Votre préinscription est bien prise en compte. L’AAPPMA Gundershoffen va vous transmettre votre <strong>code personnel</strong> par e-mail (' + esc(d.people[0].mail) + ') afin de finaliser votre bulletin.</p><p><a class="btn" href="#liste/' + activeKey + '">Voir la liste des inscrits</a> <a class="btn secondary" href="#">Retour à l’accueil</a></p>';
   result.scrollIntoView();
 }
 
@@ -696,7 +703,7 @@ async function submit(event) {
   if (!ready(e) || !f.reportValidity()) return;
   const val = n => f.elements[n].value.trim();
   const people = Array.from({ length: e.team }, (_, i) => Object.fromEntries(PRE_FIELDS.map(([n]) => [n, val('p' + i + '_' + n)])));
-  if (people.some(p => Object.values(p).some(v => !v))) { msg.textContent = 'Complétez le nom, le prénom et l’adresse e-mail.'; return; }
+  if (people.some((p,i)=>!p.nom||!p.prenom||(!i&&!p.mail))) { msg.textContent = 'Complétez le nom, le prénom et l’adresse e-mail.'; return; }
   const data = { action: 'publicPrebook', event: k, people, date: today() };
   const fingerprint = JSON.stringify(data);
   if (!current || current.fingerprint !== fingerprint) current = { fingerprint, id: bookingReference() };
@@ -1033,6 +1040,65 @@ function editSettings(frame, k, e, state) {
   };
 }
 
+function groupAdmin(box,event,bookings,reload){
+ const name=b=>b.players.map(p=>[p.prenom,p.nom].filter(Boolean).join(' ')||'Nom manquant').join(' et ');
+ const team=isTeamEvent(EVENTS[event]), selected=[];
+ box.replaceChildren();
+ const create=document.createElement('details');box.append(create);
+ create.innerHTML='<summary>Créer un groupe de règlement</summary><p>Cochez d’abord la personne qui a fait les inscriptions. Elle recevra les codes par mail. Seuls les bulletins non transmis peuvent être regroupés.</p>'+
+ (team?'<p>Un code et un tarif par équipe. Le premier pêcheur de la première équipe sélectionnée est responsable. Si deux codes existaient, seul le premier restera actif.</p>':'')+
+ '<div data-list></div><p data-chef></p><label>Mail du responsable<input type="email" required></label><button type="button">Créer le groupe</button><p role="status"></p>';
+ const list=create.querySelector('[data-list]'),email=create.querySelector('input'),chef=create.querySelector('[data-chef]');
+ async function run(btn,action,args,msg){
+   btn.disabled=true;msg.textContent='En cours…';
+   try{await adminCall(action,{event,...args});listMemory.delete(event);
+    if(action==='groupSend'){msg.textContent='Codes envoyés au responsable.';return;}
+    await reload();
+   }catch(err){msg.textContent=err.message;}finally{btn.disabled=false;}
+ }
+ for(const b of bookings.filter(b=>!b.group&&b.state==='draft')){
+  const label=document.createElement('label');label.className='check';label.innerHTML='<input type="checkbox">'+esc(name(b));list.append(label);
+  label.firstChild.onchange=()=>{
+   const old=selected[0];
+   if(label.firstChild.checked)selected.push(b);else selected.splice(selected.indexOf(b),1);
+   const p=selected[0]?.players[0];if(old!==selected[0])email.value=p?.mail||'';
+   chef.textContent=p?'Responsable · '+p.prenom+' '+p.nom+' · '+selected.length+' inscription(s)':'';
+  };
+ }
+ if(!list.children.length)list.textContent='Aucun bulletin disponible.';
+ create.querySelector('button').onclick=ev=>{
+  const msg=create.querySelector('[role=status]');
+  if(selected.length<(team?1:2)){msg.textContent='Sélectionnez au moins deux pêcheurs.';return;}
+  if(!email.reportValidity())return;
+  if(team&&selected.some(b=>b.tickets.length>1)&&!confirm('Seul le premier code de chaque équipe restera actif. Continuer ?'))return;
+  run(ev.target,'groupCreate',{ids:selected.map(b=>b.id),leader:selected[0].id+'_0',to:email.value.trim()},msg);
+ };
+ const groups=new Map();
+ for(const b of bookings)if(b.group){if(!groups.has(b.group))groups.set(b.group,[]);groups.get(b.group).push(b);}
+ for(const [group,rs] of groups){
+  const first=rs.find(b=>b.id+'_0'===b.leader)||rs[0],p=first.players[0];
+  const pane=document.createElement('details');box.append(pane);pane.open=true;
+  pane.innerHTML='<summary>Groupe de '+esc(p.prenom+' '+p.nom)+' · '+rs.length+' inscription(s)</summary><label>Adresse du responsable<input type="email" required value="'+esc(first.groupMail)+'"></label><button type="button" data-send>Envoyer les codes au responsable</button> <button type="button" class="secondary" data-remove>Dissocier le groupe</button><p role="status"></p>';
+  const addr=pane.querySelector('input'),msg=pane.querySelector('[role=status]');
+  pane.querySelector('[data-send]').onclick=ev=>{if(addr.reportValidity()&&confirm('Envoyer tous les codes de ce groupe à '+addr.value+' ?'))run(ev.target,'groupSend',{group,to:addr.value.trim()},msg);};
+  pane.querySelector('[data-remove]').onclick=ev=>{if(confirm('Dissocier ces inscriptions ?'))run(ev.target,'groupRemove',{group},msg);};
+  const pays=rs.flatMap(b=>b.payments||[]).filter(Boolean);
+  for(const b of rs){
+   const pay=pays.find(y=>y.items.some(x=>x.key===b.id+'_0'));
+   const line=document.createElement('p');line.textContent=name(b)+' · '+(pay?pay.payer+' · '+pay.ref+(pay.valid?' · validé':' · à vérifier'):b.state==='draft'?'Bulletin à compléter':'En attente de règlement');pane.append(line);
+  }
+  for(const pay of pays){
+   const card=document.createElement('fieldset');pane.append(card);
+   card.innerHTML='<legend>'+esc(pay.ref)+' · '+euros(pay.total)+'</legend><strong>'+esc(pay.payer)+' · '+esc(pay.method)+' '+esc(pay.cash)+'</strong>'+pay.items.map(x=>'<p>'+esc(x.name)+' · '+esc(x.extras)+' '+euros(x.amount)+'</p>').join('')+'<p role="status"></p>';
+   for(const [action,title] of [['groupConfirm','Valider le règlement reçu'],['groupUndo','Annuler la prise en charge']]){
+    if(pay.valid&&action==='groupConfirm')continue;
+    const btn=document.createElement('button');btn.type='button';btn.textContent=title;if(action==='groupUndo')btn.className='secondary';card.append(btn);
+    btn.onclick=()=>{if(confirm(title+' · '+pay.ref+' · '+euros(pay.total)+' ?'))run(btn,action,{group,ref:pay.ref},card.querySelector('[role=status]'));};
+   }
+  }
+ }
+}
+
 function prebookPanel(frame, event, e) {
   const panel = document.createElement('section'); panel.className = 'prebook-sheet';
   const team = isTeamEvent(e);
@@ -1046,7 +1112,7 @@ function prebookPanel(frame, event, e) {
     '<p data-load role="status"></p>' +
     '<details class="pre-import"><summary>Importer une liste existante</summary><label>Classeur Excel (.xlsx) ou liste privée (.json)<input type="file" accept=".xlsx,.json" data-file></label></details>';
   frame.append(panel);
-
+  const groups=document.createElement('section');groups.className='groups';panel.querySelector('[data-count]').before(groups);
   const form = panel.querySelector('form'), out = panel.querySelector('[data-message]');
   const tbody = panel.querySelector('[data-rows]'), load = panel.querySelector('[data-load]');
 
@@ -1082,7 +1148,7 @@ function prebookPanel(frame, event, e) {
     for (const [index, booking] of bookings.entries()) {
       const row = tbody.insertRow(); row.insertCell().textContent = String(index + 1);
       booking.tickets.forEach((ticket, tIdx) => {
-        const cell = row.insertCell();
+        const cell = row.insertCell();if(team&&booking.tickets.length===1&&event!=='enduro')cell.colSpan=2;
         const name = document.createElement('strong'); name.style.display = 'block'; name.textContent = ticket.name;
         const mailInfo = ticket.mail ? document.createElement('div') : null;
         if (mailInfo) { mailInfo.className = 'small'; mailInfo.textContent = ticket.mail; }
@@ -1178,9 +1244,11 @@ function prebookPanel(frame, event, e) {
         listMemory.delete(event); stMsg.textContent = 'Bulletin mis à jour !'; await reload();
       } catch (err) { stMsg.textContent = err.message; btn.disabled = false; }
     };
-    details.append(editForm); cell.append(details);
+    if(!booking.group)details.append(editForm);else st.textContent='Groupe · '+(state==='pending'?'Bulletin reçu':label[state]);
+    cell.append(details);
 
     for (const [decision, title] of [['validate', 'Valider le paiement reçu'], ['reset', 'Rouvrir pour correction']]) {
+      if (decision==='validate' && booking.group)continue;
       if (decision === 'validate' ? state !== 'pending' : state === 'draft') continue;
       const b = document.createElement('button'); b.type = 'button'; b.className = 'pre-copy'; b.textContent = title; cell.append(b);
       b.onclick = async () => {
@@ -1199,6 +1267,7 @@ function prebookPanel(frame, event, e) {
       const r = await adminCall('codes', { event });
       if (n !== readNumber || !panel.isConnected) return;
       exporter.disabled = false; exporter.onclick = () => downloadRoster(event, [...r.bookings, ...(r.otherBookings || [])]);
+      groupAdmin(groups,event,r.bookings,reload);
       loadedBookings = r.bookings; display(loadedBookings); otherCodes(r.otherBookings || []);
       load.textContent = r.bookings.length ? '' : 'Aucune préinscription pour ce concours.';
     } catch (err) {
@@ -1346,10 +1415,10 @@ async function readExcelBookings(file, event, e) {
 }
 function downloadRoster(event, bookings) {
   const quote = v => { let s = String(v ?? ''); if (/^[=+@\-\t\r]/.test(s)) s = "'" + s; return '"' + s.replaceAll('"', '""') + '"'; };
-  const rows = [['N°', 'Nom 1', 'Prénom 1', 'Téléphone 1', 'E-mail 1', 'Nom 2', 'Prénom 2', 'Téléphone 2', 'E-mail 2', 'Statut', 'Paiement', 'Modalité espèces', 'Référence paiement', 'Repas', 'Total (€)', 'Message']];
+  const rows = [['N°', 'Nom 1', 'Prénom 1', 'Téléphone 1', 'E-mail 1', 'Nom 2', 'Prénom 2', 'Téléphone 2', 'E-mail 2', 'Statut', 'Paiement', 'Modalité espèces', 'Référence paiement', 'Repas', 'Total (€)', 'Message', 'Payeur du groupe']];
   bookings.forEach((b, i) => {
     const a = b.players || [], status = { draft: 'Préinscrit', partial: 'Équipe en cours de saisie', pending: 'Bulletin reçu', validated: 'Inscription validée' };
-    rows.push([i + 1, ...[0, 1].flatMap(j => [a[j]?.nom, a[j]?.prenom, a[j]?.tel, a[j]?.mail]), status[b.state], b.payment, b.cashMode, b.reference, b.meals, b.amount, b.note]);
+    rows.push([i + 1, ...[0, 1].flatMap(j => [a[j]?.nom, a[j]?.prenom, a[j]?.tel, a[j]?.mail]), status[b.state], b.payment, b.cashMode, b.reference, b.meals, b.amount, b.note,b.payer]);
   });
   const url = URL.createObjectURL(new Blob(['\uFEFF' + rows.map(r => r.map(quote).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
   const a = document.createElement('a'); a.href = url; a.download = 'Inscrits-' + event + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -1423,6 +1492,68 @@ function mealFields(eventKey, e, menu, values = []) {
 function noteField() { return '<label>Message à l’association (facultatif)<textarea name="note" maxlength="1000"></textarea></label>'; }
 function signatureFields() { return '<fieldset><legend>Attestation du bulletin</legend><p>Je certifie que les renseignements fournis sont exacts.</p><div class="grid"><label>Fait à<input name="signedAt" maxlength="160" required></label><label>Date<input type="date" value="' + today() + '" readonly></label><label>Signature (prénom et nom)<input name="signature" maxlength="160" required></label></div></fieldset>'; }
 
+function mailOption(box,ctx,ref,mail){
+ const area=document.createElement('div');box.append(area);
+ area.innerHTML='<label class="check"><input type="checkbox"> Recevoir le récapitulatif PDF par mail</label><div hidden><label>Adresse du payeur<input required type="email" maxlength="160" value="'+esc(mail||'')+'"></label><button type="button">Envoyer le PDF</button><p role="status"></p></div>';
+ const [check,input]=area.querySelectorAll('input'),btn=area.querySelector('button'),msg=area.querySelector('[role=status]');
+ check.onchange=()=>{area.querySelector('div').hidden=!check.checked;if(check.checked&&!input.value)input.focus();};
+ btn.onclick=async()=>{
+  if(!input.reportValidity())return;
+  btn.disabled=true;msg.textContent='Envoi du bordereau…';
+  try{await personalCall({...ctx,action:'personalReceipt',ref,to:input.value.trim()});msg.textContent='Bordereau envoyé à '+input.value;}
+  catch(err){msg.textContent=err.message;btn.disabled=false;}
+ };
+}
+function showSlip(box,lines,ctx,ref,mail){
+ box.classList.add('panel');
+ box.innerHTML='<article id="coupon"><h2>'+esc(lines[0])+'</h2>'+lines.slice(1).map(l=>'<p>'+esc(l)+'</p>').join('')+'</article><button type="button">Imprimer le récapitulatif</button>';
+ box.querySelector('button').onclick=()=>window.print();
+ mailOption(box,ctx,ref,mail);
+}
+async function groupCheckout(box,ctx,data){
+ box.classList.add('panel');box.textContent='Chargement du groupe…';
+ try{
+  const s=data||await personalCall({...ctx,action:'personalGroup'});
+  if(!box.isConnected)return;
+  if(s.slip){showSlip(box,s.slip,ctx,s.covered.ref,s.mail);return;}
+  if(s.covered){
+   box.textContent='Votre participation est prise en charge par '+s.covered.payer+' · '+s.covered.ref+' · '+(s.covered.valid?'Règlement validé':'En attente de validation')+'. Aucun autre règlement à effectuer.';return;
+  }
+  const allReady=s.members.every(m=>m.ready&&!m.taken);
+  box.innerHTML='<h2>Bulletin enregistré · Règlement du groupe</h2><p>Si un autre pêcheur règle pour vous, vous pouvez fermer cette page. Votre bulletin est enregistré. Revenez avec votre code pour suivre le règlement.</p><form>'+
+   paymentFieldset()+'<fieldset><legend>Je règle</legend>'+
+   '<label class="check"><input type="radio" name="scope" value="me" checked>Ma participation uniquement</label>'+
+   '<label class="check"><input type="radio" name="scope" value="all" '+(allReady?'':'disabled')+'>La totalité des inscriptions du groupe</label>'+
+   '<label class="check"><input type="radio" name="scope" value="some">Ma participation et celle des personnes cochées</label>'+
+   '<p class="small">Chaque bulletin doit être transmis pour inclure ses repas. Les participations déjà prises en charge sont exclues.</p>'+
+   s.members.map((m,i)=>'<label class="check"><input type="checkbox" data-index="'+i+'"><span>'+esc(m.name)+(m.key===s.me?' (moi)':'')+' · '+(m.taken?'Déjà pris en charge':!m.ready?'Bulletin à compléter':euros(m.amount)+(m.extras?' dont '+esc(m.extras):''))+'</span></label>').join('')+
+   '<button type="button" class="secondary" data-refresh>Actualiser le groupe</button></fieldset><div class="summary"><span>Total à régler</span><strong></strong></div><button type="submit">Confirmer et obtenir le bordereau</button><p role="status"></p></form><a href="#">Retour à l’accueil</a>';
+  const f=box.querySelector('form'),checks=[...f.querySelectorAll('[data-index]')],msg=f.querySelector('[role=status]'),btn=f.querySelector('[type=submit]');
+  bindPaymentBox(f);
+  let keys,total;
+  function update(){
+   keys=[];total=0;
+   const scope=f.elements.scope.value;
+   checks.forEach((c,i)=>{
+    const m=s.members[i],own=m.key===s.me;
+    c.disabled=own||scope!=='some'||m.taken||!m.ready;
+    if(c.disabled)c.checked=own||(scope==='all'&&!m.taken&&m.ready);
+    if(c.checked){keys.push(m.key);total+=m.amount;}
+   });
+   f.querySelector('.summary strong').textContent=euros(total);
+  }
+  f.onchange=update;update();
+  f.querySelector('[data-refresh]').onclick=()=>groupCheckout(box,ctx);
+  f.onsubmit=async ev=>{
+   ev.preventDefault();update();
+   if(f.elements.scope.value==='some'&&keys.length<2){msg.textContent='Cochez au moins une autre participation.';return;}
+   btn.disabled=true;msg.textContent='Enregistrement du règlement…';
+   try{const res=await personalCall({...ctx,action:'personalPay',group:s.group,keys,total,all:f.elements.scope.value==='all',payment:f.elements.payment.value,cashMode:f.elements.cashMode.value});groupCheckout(box,ctx,res);}
+   catch(err){msg.textContent=err.message;btn.disabled=false;}
+  };
+ }catch(err){box.textContent=err.message;const btn=document.createElement('button');btn.textContent='Réessayer';btn.onclick=()=>groupCheckout(box,ctx);box.append(btn);}
+}
+
 function personalForm(event, code, data, selection) {
   const e = EVENTS[event], people = data.people || [data.person], menu = data.menu || e.meals;
   const team = isTeamEvent(e);
@@ -1431,7 +1562,7 @@ function personalForm(event, code, data, selection) {
     '<section class="panel"><h1>' + esc(e.title) + '</h1><p>' + esc(e.date) + ' · ' + esc(formatLabel(e)) + '</p><div id="personalRules"></div></section>' +
     '<form id="registration">' +
     people.map((_, i) => participant(i, people.length)).join('') +
-    (data.captain ? mealFields(event, e, menu, data.quantities) + '<div class="summary"><span>Total à régler</span><strong data-total></strong></div>' + paymentFieldset(data.payment || '', data.cashMode || '') : '<p>Le premier pêcheur de l’équipe réserve les repas supplémentaires et choisit le paiement pour l’équipe.</p>') +
+    (data.captain ? mealFields(event, e, menu, data.quantities) + '<div class="summary"><span>Total à régler</span><strong data-total></strong></div>' + (data.group?'<p>Après l’envoi du bulletin, choisissez qui vous souhaitez régler ou laissez un autre membre du groupe régler pour vous.</p>':paymentFieldset(data.payment || '', data.cashMode || '')) : '<p>Le premier pêcheur de l’équipe réserve les repas supplémentaires et choisit le paiement pour l’équipe.</p>') +
     people.map((p, i) => '<div class="accept-row"><label class="check"><input type="checkbox" name="accept' + i + '" required><span>' + (team ? 'Pêcheur ' + (i + 1) + ' (équipe) · ' : '') + 'J’accepte le règlement de ce concours.</span></label>' + quickRuleButton(e) + '</div>').join('') +
     signatureFields() + noteField() +
     '<button type="submit">Envoyer le bulletin</button><p role="status"></p></form><section id="result"></section>';
@@ -1442,11 +1573,24 @@ function personalForm(event, code, data, selection) {
   });
 
   const form = main.querySelector('form');
+  const ctx={event,code,selection};
+  if(form.elements.p1_mail){form.elements.p1_mail.required=false;form.elements.p1_mail.placeholder='Facultatif';}
+  if(data.group)form.querySelectorAll('input[type=email]').forEach(input=>{input.required=false;input.placeholder='Facultatif';});
   function receipt(phase, payment, amount, ref, players, cashMode) {
+    if(data.group){form.hidden=true;const box=main.querySelector('#result');groupCheckout(box,ctx);box.scrollIntoView();return;}
     if (phase !== 'validated' && data.captain && ['Chèque', 'Virement', 'Espèces'].includes(payment)) drawResult(e, { id: ref, people: players, payment, cashMode }, amount);
     form.hidden = true;
     const info = document.createElement('h2'); info.textContent = phase === 'validated' ? 'Inscription validée' : 'Bulletin reçu · En cours de validation';
-    main.querySelector('#result').prepend(info);
+    const box=main.querySelector('#result');
+    if(data.captain&&['Chèque','Virement','Espèces'].includes(payment)){
+      if(phase==='validated'||payment==='Virement'){
+        const coupon=document.createElement('article');coupon.id='coupon';
+        coupon.innerHTML='<h2>AAPPMA Gundershoffen · Récapitulatif</h2><p>'+esc(e.title)+' · '+esc(e.date)+'</p><p>'+esc(players.map(p=>p.prenom+' '+p.nom).join(' et '))+'</p><p>'+esc(payment)+' · '+esc(ref)+' · '+euros(amount)+'</p><p>'+(phase==='validated'?'Règlement validé':'En attente de validation')+'</p>';
+        box.append(coupon);const print=document.createElement('button');print.textContent='Imprimer le récapitulatif';print.onclick=()=>window.print();box.append(print);
+      }
+      mailOption(box,ctx,ref,players[0].mail);
+    }
+    box.prepend(info);
   }
   if (data.state === 'validated' || data.state === 'pending') { receipt(data.state, data.payment, data.amount, data.reference, people, data.cashMode || ''); return; }
 
@@ -1462,7 +1606,7 @@ function personalForm(event, code, data, selection) {
   }
   form.onsubmit = async ev => {
     ev.preventDefault(); const button = form.querySelector('button[type="submit"]'); if (button.disabled) return;
-    const payMethod = data.captain ? form.elements.payment.value : undefined;
+    const payMethod = data.captain && !data.group ? form.elements.payment.value : undefined;
     const cashChoice = data.captain && payMethod === 'Espèces' ? form.elements.cashMode.value.trim() : '';
     if (data.captain && payMethod === 'Espèces' && !CASH_MODES.includes(cashChoice)) {
       form.querySelector('[role=status]').textContent = 'Précisez si les espèces sont déposées à un membre de l’AAPPMA ou dans la boîte aux lettres de l’AAPPMA.';
@@ -1472,7 +1616,7 @@ function personalForm(event, code, data, selection) {
     const players = people.map((_, i) => Object.fromEntries(FIELDS.map(([k]) => [k, form.elements['p' + i + '_' + k].value.trim()])));
     const msg = form.querySelector('[role=status]'); msg.textContent = 'Envoi du bulletin…';
     try {
-      const r = await personalCall({ action: 'personalSave', event, code, selection, people: players, signedAt: form.elements.signedAt.value.trim(), signature: form.elements.signature.value.trim(), accepted: people.every((_, i) => form.elements['accept' + i].checked), version: data.version, payment: payMethod, cashMode: cashChoice, meals: data.captain ? quantities() : undefined, note: form.elements.note.value.trim() });
+      const r = await personalCall({ action: 'personalSave', group:data.group||'', event, code, selection, people: players, signedAt: form.elements.signedAt.value.trim(), signature: form.elements.signature.value.trim(), accepted: people.every((_, i) => form.elements['accept' + i].checked), version: data.version, payment: payMethod, cashMode: cashChoice, meals: data.captain ? quantities() : undefined, note: form.elements.note.value.trim() });
       listMemory.delete(event);
       if (form.isConnected) receipt('pending', r.payment, r.amount, r.reference, players, r.cashMode || cashChoice);
     } catch (err) { msg.textContent = err.message; }
