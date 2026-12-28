@@ -197,7 +197,7 @@ body:has(.group-dialog[open]){overflow:hidden}
 
 <script>
 const SETTINGS = {
-  endpoint: 'https://script.google.com/macros/s/AKfycbyeYOx6FL-tSrR8KBLraSBLtt6VGZA4AO_jG5lK7Q9mA33d_gdzMfOG-3AB7a_cDjNv/exec',
+  endpoint: 'https://script.google.com/macros/s/AKfycbx-VbLwwwdHFBEQQ926wer2-3nigB2ZKTny1D0F8mTwg4uzc98qv0Xc1zWWX1gN8w/exec',
   openRules: 'assets/reglement-open.pdf#page=1',
   openVersion: 'open-2027-v2'
 };
@@ -820,8 +820,8 @@ async function listPage(k) {
         const row = document.createElement('div'), name = document.createElement('span');
         row.className = 'finish-row'; name.textContent = member.name;
         if (member.state === 'validated' || member.state === 'pending') {
-          const badge = document.createElement('strong'); badge.textContent = member.state === 'validated' ? 'Inscription validée' : 'Bulletin reçu · En validation';
-          row.append(name, badge); li.append(row); continue;
+          const badge = document.createElement('strong'); badge.textContent = member.state === 'validated' ? 'Inscription validée' : member.paymentPending?'En attente de règlement':'Bulletin reçu · En validation';
+          if(member.paymentPending)badge.style.color='#914407';row.append(name, badge); li.append(row); continue;
         }
         const tag = document.createElement('span'); tag.className = 'small'; tag.textContent = 'Préinscrit';
         row.append(name, tag); li.append(row);
@@ -1291,7 +1291,7 @@ function groupAdmin(box,event,bookings,reload){
   const pays=rs.flatMap(b=>b.payments||[]).filter(Boolean);
   for(const b of rs){
    const pay=pays.find(y=>y.items.some(x=>x.key===b.id+'_0'));
-   const line=document.createElement('p');line.textContent=name(b)+' · '+(pay?pay.payer+' · '+pay.ref+(pay.valid?' · validé':' · à vérifier'):b.state==='draft'?'Bulletin à compléter':'En attente de règlement');pane.append(line);
+   const line=document.createElement('p');line.textContent=name(b)+' · '+(pay?pay.payer+' · '+pay.ref+(pay.valid?' · validé':' · En attente de règlement'):b.state==='draft'?'Bulletin à compléter':b.paymentPending?'En attente de règlement':'Mode de paiement à choisir');pane.append(line);
   }
   for(const pay of pays){
    const card=document.createElement('fieldset');pane.append(card);
@@ -1403,7 +1403,7 @@ function prebookPanel(frame, event, e) {
   function actions(cell, booking) {
     const state = booking.state || 'draft';
     const label = { draft: 'Bulletin à compléter', partial: 'Équipe en cours de saisie', pending: 'Bulletin complété · À valider', validated: 'Inscription validée' };
-    const st = document.createElement('div'); st.style.fontWeight = 'bold'; st.textContent = label[state]; if(state==='pending')st.style.color='#15578b';cell.append(st);
+    const st = document.createElement('div'); st.style.fontWeight = 'bold'; st.textContent = booking.paymentPending?'En attente de règlement':booking.reopened?'Bulletin rouvert pour correction':label[state]; if(state==='pending')st.style.color=booking.paymentPending?'#914407':'#15578b';cell.append(st);
 
     const details = document.createElement('details'); details.className = 'bulletin-details';
     const summary = document.createElement('summary'); summary.textContent = 'Détail et modification du bulletin'; details.append(summary);
@@ -1413,6 +1413,7 @@ function prebookPanel(frame, event, e) {
     [booking.id ? 'Dossier : ' + booking.id : '', booking.reference ? 'Réf. paiement : ' + booking.reference : '', payLabel, booking.meals ? 'Repas : ' + booking.meals : ''].filter(Boolean).forEach(txt => {
       const p = document.createElement('p'); p.style.margin = '2px 0'; p.textContent = txt; infoBox.append(p);
     });
+    if(booking.paymentPending&&booking.rulesRecorded===false){const warn=document.createElement('p');warn.textContent='Acceptation du règlement du concours à vérifier séparément.';infoBox.append(warn);}
     details.append(infoBox);
 
     const editForm = document.createElement('form'); editForm.className = 'bulletin-edit-form';
@@ -1425,12 +1426,12 @@ function prebookPanel(frame, event, e) {
         '</div></fieldset>';
     }
     let mealsHtml = menu.length ? '<fieldset><legend>Repas supplémentaires</legend><p class="small" style="margin-bottom:8px">' + esc(mealNoteText(event, e)) + '</p>' + menu.map(([mName, mPrice], idx) => '<label class="meal"><span>' + esc(mName) + ' (' + euros(mPrice) + ')</span><input type="number" min="0" max="99" step="1" name="meal' + idx + '" value="' + Number(quantities[idx] || 0) + '"></label>').join('') + '</fieldset>' : '';
-    const currentStatus = booking.status || 'À vérifier', currentPayment = booking.payment || 'À préciser', currentCashMode = booking.cashMode || CASH_MODES[0];
+    const currentStatus = booking.paymentPending?'En attente de règlement':booking.status || 'À vérifier', currentPayment = booking.payment || 'À préciser', currentCashMode = booking.cashMode || CASH_MODES[0];
 
     editForm.innerHTML = fieldsHtml + mealsHtml +
       '<div class="grid"><label>Mode de paiement<select name="payment">' + ['À préciser', 'Chèque', 'Virement', 'Espèces'].map(opt => '<option value="' + opt + '"' + (currentPayment === opt ? ' selected' : '') + '>' + opt + '</option>').join('') + '</select></label>' +
       '<label data-admin-cash-wrap' + (currentPayment === 'Espèces' ? '' : ' hidden') + '>Modalité espèces<select name="cashMode">' + CASH_MODES.map(opt => '<option value="' + esc(opt) + '"' + (currentCashMode === opt ? ' selected' : '') + '>' + esc(opt) + '</option>').join('') + '</select></label>' +
-      '<label>Statut du dossier<select name="status">' + ['À vérifier', 'Confirmée', 'Annulée'].map(opt => '<option value="' + opt + '"' + (currentStatus === opt ? ' selected' : '') + '>' + opt + '</option>').join('') + '</select></label></div>' +
+      '<label>Statut du dossier<select name="status">' + ['À vérifier', 'En attente de règlement', 'Confirmée', 'Annulée'].map(opt => '<option value="' + opt + '"' + (currentStatus === opt ? ' selected' : '') + '>' + opt + '</option>').join('') + '</select></label></div>' +
       '<label style="margin-top:8px">Message / Note<textarea name="note" rows="2" maxlength="1000">' + esc(booking.note || '') + '</textarea></label>' +
       '<p style="margin:8px 0">Total calculé : <strong data-edit-total>' + euros(totalCents({ base: baseCents, meals: menu }, quantities)) + '</strong></p>' +
       '<button type="submit">Enregistrer les modifications</button><p data-edit-status role="status" class="small"></p>';
@@ -1452,7 +1453,7 @@ function prebookPanel(frame, event, e) {
         listMemory.delete(event); stMsg.textContent = 'Bulletin mis à jour !'; await reload();
       } catch (err) { stMsg.textContent = err.message; btn.disabled = false; }
     };
-    if(!booking.group)details.append(editForm);else st.textContent='Groupe · '+(state==='pending'?'Bulletin reçu':label[state]);
+    if(!booking.group)details.append(editForm);else st.textContent='Groupe · '+(booking.paymentPending?'En attente de règlement':state==='pending'?'Bulletin reçu · Mode de paiement à choisir':label[state]);
     cell.append(details);
 
     for (const [decision, title] of [['validate', 'Valider le paiement reçu'], ['reset', 'Rouvrir pour correction']]) {
@@ -1632,7 +1633,7 @@ function downloadRoster(event, bookings) {
   const rows = [['N°', 'Nom 1', 'Prénom 1', 'Téléphone 1', 'E-mail 1', 'Nom 2', 'Prénom 2', 'Téléphone 2', 'E-mail 2', 'Statut', 'Paiement', 'Modalité espèces', 'Référence paiement', 'Repas', 'Total (€)', 'Message', 'Payeur du groupe']];
   bookings.forEach((b, i) => {
     const a = b.players || [], status = { draft: 'Préinscrit', partial: 'Équipe en cours de saisie', pending: 'Bulletin reçu', validated: 'Inscription validée' };
-    rows.push([i + 1, ...[0, 1].flatMap(j => [a[j]?.nom, a[j]?.prenom, a[j]?.tel, a[j]?.mail]), status[b.state], b.payment, b.cashMode, b.reference, b.meals, b.amount, b.note,b.payer]);
+    rows.push([i + 1, ...[0, 1].flatMap(j => [a[j]?.nom, a[j]?.prenom, a[j]?.tel, a[j]?.mail]), b.paymentPending?'En attente de règlement':status[b.state], b.payment, b.cashMode, b.reference, b.meals, b.amount, b.note,b.payer]);
   });
   const url = URL.createObjectURL(new Blob(['\uFEFF' + rows.map(r => r.map(quote).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
   const a = document.createElement('a'); a.href = url; a.download = 'Inscrits-' + event + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -1731,7 +1732,7 @@ async function groupCheckout(box,ctx,data){
   if(!box.isConnected)return;
   if(s.slip){showSlip(box,s.slip,ctx,s.covered.ref,s.mail);return;}
   if(s.covered){
-   box.textContent='Votre participation est prise en charge par '+s.covered.payer+' · '+s.covered.ref+' · '+(s.covered.valid?'Règlement validé':'En attente de validation')+'. Aucun autre règlement à effectuer.';return;
+   box.textContent='Votre participation est prise en charge par '+s.covered.payer+' · '+s.covered.ref+' · '+(s.covered.valid?'Règlement validé':'En attente de règlement')+'. Aucun autre règlement à effectuer.';return;
   }
   const allReady=s.members.every(m=>m.ready&&!m.taken);
   box.innerHTML='<h2>Bulletin enregistré · Règlement du groupe</h2><p>Si un autre pêcheur règle pour vous, vous pouvez fermer cette page. Votre bulletin est enregistré. Revenez avec votre code pour suivre le règlement.</p><form>'+
@@ -1794,7 +1795,7 @@ function personalForm(event, code, data, selection) {
     if(data.group){form.hidden=true;const box=main.querySelector('#result');groupCheckout(box,ctx);box.scrollIntoView();return;}
     if (phase !== 'validated' && data.captain && ['Chèque', 'Virement', 'Espèces'].includes(payment)) drawResult(e, { id: ref, people: players, payment, cashMode }, amount);
     form.hidden = true;
-    const info = document.createElement('h2'); info.textContent = phase === 'validated' ? 'Inscription validée' : 'Bulletin reçu · En cours de validation';
+    const info = document.createElement('h2'); info.textContent = phase === 'validated' ? 'Inscription validée' : (data.paymentPending||['Espèces','Chèque','Virement'].includes(payment)?'En attente de règlement':'Bulletin reçu · En cours de validation');
     const box=main.querySelector('#result');
     if(data.captain&&['Chèque','Virement','Espèces'].includes(payment)){
       if(phase==='validated'||payment==='Virement'){
