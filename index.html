@@ -165,6 +165,11 @@ body:has(.group-dialog[open]){overflow:hidden}
 .groups summary{font-weight:bold;cursor:pointer}
 #coupon p{overflow-wrap:anywhere}
 @media print{#coupon{break-inside:auto}#coupon p{break-inside:avoid;margin:6pt 0}}
+.mail-record{font-size:.87rem;white-space:normal;overflow-wrap:anywhere;max-width:35rem;margin:.5rem 0;padding:.6rem;background:#edf5ef;border-left:3px solid #33735a;text-align:left}
+.mail-record div{margin:4px 0}
+.mail-record details{padding:4px;margin:5px 0}
+#reception button{white-space:normal}
+.mail-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:15px 0}
 </style>
 </head>
 <body>
@@ -192,7 +197,7 @@ body:has(.group-dialog[open]){overflow:hidden}
 
 <script>
 const SETTINGS = {
-  endpoint: 'https://script.google.com/macros/s/AKfycby5F4dkzIYfJUR8AhU9Zo-AHABHHeY0kwgBUkaM6Sctgvr6ZmTMqSINZNqOUjANQuUq/exec',
+  endpoint: 'https://script.google.com/macros/s/AKfycbyeYOx6FL-tSrR8KBLraSBLtt6VGZA4AO_jG5lK7Q9mA33d_gdzMfOG-3AB7a_cDjNv/exec',
   openRules: 'assets/reglement-open.pdf#page=1',
   openVersion: 'open-2027-v2'
 };
@@ -409,7 +414,7 @@ async function service(url, opts = {}) {
     const r = await fetch(url, { cache: 'no-store', signal: controller.signal, ...opts });
     if (!r.ok) throw Error('Service indisponible. Réessayez.');
     const data = await r.json();
-    if (!data.ok) throw Error(data.message || 'La demande a échoué.');
+    if (!data.ok) throw Object.assign(Error(data.message || 'La demande a échoué.'),{mailStatus:data.mailStatus});
     return data;
   } catch (err) {
     if (err.name === 'AbortError') throw Error('Le service tarde à répondre. Réessayez avec les mêmes informations pour vérifier la réservation.');
@@ -572,7 +577,66 @@ function formView(k) {
   f.addEventListener('submit', submit);
 }
 
+function receptionPage(token){
+  if(main.firstElementChild?.id==='reception' && main.firstElementChild.sameToken===token)return;
+  main.innerHTML='<section id="reception" class="panel" style="max-width:560px;margin:2rem auto"><p class="eyebrow">AAPPMA Gundershoffen</p><h1>Réception du mail</h1><p data-help></p><button type="button">Confirmer la réception</button><p role="status" aria-live="polite"></p><a href="#mon-inscription">Accéder à mon bulletin avec mon code</a></section>';
+  const box=main.firstElementChild,btn=box.querySelector('button'),msg=box.querySelector('[role=status]'),help=box.querySelector('[data-help]');
+  box.sameToken=token;
+  window.scrollTo(0,0);
+  if(!/^[a-f0-9]{64}$/.test(token)){
+    btn.hidden=true;help.textContent='Ce lien est incomplet. Rouvrez le lien de confirmation dans le mail de l’association.';return;
+  }
+  help.textContent='Cliquez ci-dessous pour prévenir l’association que vous avez reçu votre mail. Si vous êtes responsable du groupe, vous confirmez uniquement votre propre réception. Vous devrez encore compléter votre bulletin et régler votre participation.';
+  btn.onclick=async()=>{
+    if(btn.disabled)return;
+    btn.disabled=true;msg.textContent='Enregistrement en cours…';
+    try{
+      const answer=await personalCall({action:'confirmMail',token});
+      if(!box.isConnected)return;
+      btn.hidden=true;box.querySelector('h1').textContent='Réception confirmée';
+      help.textContent=answer.already?'Vous aviez déjà confirmé la réception de ce mail.':'Merci ! Votre confirmation a bien été enregistrée.';
+      msg.textContent='Cette confirmation concerne uniquement le mail. Pour compléter ou consulter votre bulletin, utilisez le code reçu.';
+      box.querySelector('a').className='btn';
+    }catch(err){
+      msg.textContent=err.message.includes('Lien de confirmation')?err.message:'Confirmation non vérifiée. Réessayez dans quelques instants ou contactez le 06 37 70 37 31.';
+      btn.disabled=false;
+    }
+  };
+}
+function suiviMail(box,items=[],group=false){
+  box.className='mail-record';box.replaceChildren();
+  const head=document.createElement('strong');head.textContent=group?'Mail au responsable uniquement':'Mail individuel';box.append(head);
+  const show=(host,x)=>{
+    const row=document.createElement('div');
+    const time=new Date(x.date).toLocaleString('fr-FR',{timeZone:'Europe/Paris'});
+    const state=document.createElement('b');
+    state.textContent=x.status;
+    state.style.color=x.confirmedAt?'#17663c':x.status==='Échec'?'#ad2424':'#854807';
+    row.append(state,document.createElement('br'),x.to+' · '+time,document.createElement('br'),x.confirmedAt?'Confirmation le '+x.confirmedAt:x.detail);
+    host.append(row);
+  };
+  if(!items.length){box.append(document.createElement('br'),'Aucun envoi enregistré depuis la mise à jour.');return;}
+  show(box,items[0]);
+  if(items.length>1){
+    const more=document.createElement('details');more.innerHTML='<summary>Envois précédents</summary>';
+    items.slice(1).forEach(item=>show(more,item));box.append(more);
+  }
+}
+function ajouterSuivi(btn,stat){
+  if(!stat||!btn.suivi)return;
+  btn.envois=[stat,...btn.envois].slice(0,5);
+  suiviMail(btn.suivi,btn.envois,btn.hasAttribute('data-send'));
+}
+function installerSuivi(btn,box,items){
+  btn.suivi=document.createElement('div');btn.envois=items||[];
+  const groupe=btn.hasAttribute('data-send');
+  box.append(btn.suivi);
+  suiviMail(btn.suivi,btn.envois,groupe);
+  if(btn.envois.length)btn.textContent=groupe?'Renvoyer les codes au responsable':'Renvoyer le code';
+}
+
 function route() {
+  if(location.hash.startsWith('#reception/')){receptionPage(location.hash.slice(11));return;}
   if (busy) return;
   if (location.hash !== '#administration' && SETTINGS.endpoint && !catalogReady) {
     if (!location.hash.slice(1) && !loadError) {
@@ -1180,15 +1244,17 @@ function groupAdmin(box,event,bookings,reload){
  }
  async function run(btn,action,args,msg){
    btn.disabled=true;msg.textContent='En cours…';
-   try{await adminCall(action,{event,...args});listMemory.delete(event);
-    if(action==='groupSend'){msg.textContent='Codes envoyés au responsable.';return;}
+   try{const sent=await adminCall(action,{event,...args});listMemory.delete(event);
+    if(action==='groupSend'){
+     ajouterSuivi(btn,sent.mailStatus);btn.textContent='Renvoyer les codes au responsable';
+     msg.textContent='Codes transmis à Google pour le responsable uniquement. Réception à confirmer.';return;}
     if(action==='groupCreate')create.close();
     await reload();
     if(action==='groupCreate'&&box.isConnected){
      const result=[...box.querySelectorAll('details')].find(x=>x.dataset.leader===args.leader);
      if(result){result.open=true;result.querySelector('[role=status]').textContent='Groupe enregistré. Aucun message envoyé.';result.scrollIntoView({block:'center'});}
     }
-   }catch(err){msg.textContent=err.message;}finally{btn.disabled=false;}
+   }catch(err){msg.textContent=err.message;if(action==='groupSend')ajouterSuivi(btn,err.mailStatus);}finally{btn.disabled=false;}
  }
  for(const b of bookings.filter(b=>!b.group&&b.state==='draft').sort((a,b)=>name(a).localeCompare(name(b),'fr'))){
   const row=document.createElement('button');row.type='button';row.textContent=name(b);list.append(row);rows.set(b,row);
@@ -1217,6 +1283,7 @@ function groupAdmin(box,event,bookings,reload){
   const pane=document.createElement('details');box.append(pane);pane.open=true;pane.dataset.leader=first.leader;
   pane.innerHTML='<summary>Groupe de '+esc(p.prenom+' '+p.nom)+' · '+rs.length+' inscription(s)</summary><label>Adresse pour l’envoi par mail (facultative)<input type="email" placeholder="Adresse du responsable" value="'+esc(first.groupMail||'')+'"></label><button type="button" data-send>Envoyer les codes au responsable</button> <button type="button" class="secondary" data-remove>Dissocier le groupe</button><p role="status"></p>';
   const addr=pane.querySelector('input'),msg=pane.querySelector('[role=status]');
+  installerSuivi(pane.querySelector('[data-send]'),pane,first.groupHistory);
   const ordered=[first,...rs.filter(b=>b!==first)],e=EVENTS[event];
   pane.querySelector('summary').after(messageButton(()=>texteInscriptionGroupe(e,p.prenom||p.nom,ordered.map(b=>({nom:name(b),code:b.tickets[0].code}))).join('\n'),true));
   pane.querySelector('[data-send]').onclick=ev=>{if(!addr.value.trim()){msg.textContent='Saisis une adresse ou clique sur Générer le message.';addr.focus();return;}if(addr.reportValidity()&&confirm('Envoyer tous les codes de ce groupe à '+addr.value+' ?'))run(ev.target,'groupSend',{group,to:addr.value.trim()},msg);};
@@ -1272,10 +1339,11 @@ function prebookPanel(frame, event, e) {
     out.textContent = 'Envoi du code par e-mail à ' + destMail + '…';
     try {
       const res = await adminCall('sendCodeEmail', { event, id: booking.id, code: ticket.code, mail: destMail, slot: slotIdx });
-      btn.textContent = 'Mail envoyé ✓';
-      out.textContent = 'Code ' + res.code + ' envoyé par e-mail à ' + res.sentTo + '.';
+      ajouterSuivi(btn,res.mailStatus);
+      btn.textContent='Renvoyer le code';btn.disabled=false;
+      out.textContent='Mail transmis à Google pour '+res.sentTo+'. Réception à confirmer.';
     } catch (err) {
-      btn.textContent = oldLabel; btn.disabled = false;
+      ajouterSuivi(btn,err.mailStatus);btn.textContent = oldLabel; btn.disabled = false;
       out.textContent = 'Erreur envoi mail : ' + err.message;
     }
   }
@@ -1298,7 +1366,7 @@ function prebookPanel(frame, event, e) {
         const mailBtn = document.createElement('button'); mailBtn.type = 'button'; mailBtn.className = 'pre-copy'; mailBtn.textContent = 'Envoyer le code par mail';
         mailBtn.onclick = () => askAndSendCodeMail(mailBtn, booking, ticket, tIdx);
         codeWrap.append(badge,copy,messageButton(()=>messageFisher(e,booking.id,ticket.name,ticket.code,booking.base)));
-        if(ticket.mail)codeWrap.append(mailBtn);
+        if(ticket.mail)codeWrap.append(mailBtn);installerSuivi(mailBtn,codeWrap,ticket.history);
         cell.append(name); if (mailInfo) cell.append(mailInfo); cell.append(codeWrap);
       });
       actions(row.insertCell(), booking);
@@ -1320,7 +1388,7 @@ function prebookPanel(frame, event, e) {
         btn.onclick = async () => { try { await navigator.clipboard.writeText(ticket.code); btn.textContent = 'Copié !'; } catch { window.prompt('Code personnel de ' + ticket.name, ticket.code); } };
         mailBtn.type = 'button'; mailBtn.className = 'secondary'; mailBtn.textContent = 'Envoyer le code par mail';
         mailBtn.onclick = () => askAndSendCodeMail(mailBtn, booking, ticket, tIdx);
-        const right = document.createElement('span'); right.append(btn,messageButton(()=>messageFisher(e,booking.id,ticket.name,ticket.code,booking.base)));if(ticket.mail)right.append(mailBtn);
+        const right = document.createElement('span'); right.append(btn,messageButton(()=>messageFisher(e,booking.id,ticket.name,ticket.code,booking.base)));if(ticket.mail)right.append(mailBtn);installerSuivi(mailBtn,right,ticket.history);
         row.append(left, right); block.append(row);
       });
       const editZone = document.createElement('div'); actions(editZone, booking); block.append(editZone);
@@ -1334,8 +1402,8 @@ function prebookPanel(frame, event, e) {
 
   function actions(cell, booking) {
     const state = booking.state || 'draft';
-    const label = { draft: 'Préinscrit (code à envoyer)', partial: 'Équipe en cours de saisie', pending: 'Bulletin reçu · À valider', validated: 'Inscription validée' };
-    const st = document.createElement('div'); st.style.fontWeight = 'bold'; st.textContent = label[state]; cell.append(st);
+    const label = { draft: 'Bulletin à compléter', partial: 'Équipe en cours de saisie', pending: 'Bulletin complété · À valider', validated: 'Inscription validée' };
+    const st = document.createElement('div'); st.style.fontWeight = 'bold'; st.textContent = label[state]; if(state==='pending')st.style.color='#15578b';cell.append(st);
 
     const details = document.createElement('details'); details.className = 'bulletin-details';
     const summary = document.createElement('summary'); summary.textContent = 'Détail et modification du bulletin'; details.append(summary);
@@ -1400,6 +1468,11 @@ function prebookPanel(frame, event, e) {
     }
   }
 
+  const controls=document.createElement('div');controls.className='mail-controls';
+  controls.innerHTML='<button class="secondary" type="button">Actualiser le suivi</button><span role="status"></span>';
+  groups.before(controls);
+  const quotaNote=controls.querySelector('span'),refresh=controls.querySelector('button');
+  refresh.onclick=async()=>{refresh.disabled=true;try{await reload();}finally{refresh.disabled=false;}};
   let readNumber = 0, loadedBookings = null;
   async function reload() {
     const n = ++readNumber; load.textContent = 'Chargement des préinscriptions…';
@@ -1407,6 +1480,7 @@ function prebookPanel(frame, event, e) {
       const r = await adminCall('codes', { event });
       if (n !== readNumber || !panel.isConnected) return;
       exporter.disabled = false; exporter.onclick = () => downloadRoster(event, [...r.bookings, ...(r.otherBookings || [])]);
+      quotaNote.textContent=r.mailWarning||(r.mailTrackingVersion!==3?'Suivi indisponible sur ce déploiement.':r.mailQuota==null?'Quota Google indisponible.':'Quota Google au dernier chargement · '+r.mailQuota+' destinataire(s) restant(s).');
       groupAdmin(groups,event,r.bookings,reload);
       loadedBookings = r.bookings; display(loadedBookings); otherCodes(r.otherBookings || []);
       load.textContent = r.bookings.length ? '' : 'Aucune préinscription pour ce concours.';
