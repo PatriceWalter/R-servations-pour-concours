@@ -170,6 +170,8 @@ body:has(.group-dialog[open]){overflow:hidden}
 .mail-record details{padding:4px;margin:5px 0}
 #reception button{white-space:normal}
 .mail-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:15px 0}
+.bulletin-edit-form :disabled{opacity:1;color:#143a2f;-webkit-text-fill-color:#143a2f;background:#f3f6f4}
+.bulletin-details{min-width:min(23rem,72vw)}
 </style>
 </head>
 <body>
@@ -197,7 +199,7 @@ body:has(.group-dialog[open]){overflow:hidden}
 
 <script>
 const SETTINGS = {
-  endpoint: 'https://script.google.com/macros/s/AKfycbx-VbLwwwdHFBEQQ926wer2-3nigB2ZKTny1D0F8mTwg4uzc98qv0Xc1zWWX1gN8w/exec',
+  endpoint: 'https://script.google.com/macros/s/AKfycbwprcE9tFkxc7fKqIwxhMMAGYOofZ0T6iiCpgfMTCWlmRMmmIjhZ5xLRDkb0zJ7cu-v/exec',
   openRules: 'assets/reglement-open.pdf#page=1',
   openVersion: 'open-2027-v2'
 };
@@ -1256,7 +1258,7 @@ function groupAdmin(box,event,bookings,reload){
     }
    }catch(err){msg.textContent=err.message;if(action==='groupSend')ajouterSuivi(btn,err.mailStatus);}finally{btn.disabled=false;}
  }
- for(const b of bookings.filter(b=>!b.group&&b.state==='draft').sort((a,b)=>name(a).localeCompare(name(b),'fr'))){
+ for(const b of bookings.filter(b=>!b.group&&!b.reopened&&b.state==='draft').sort((a,b)=>name(a).localeCompare(name(b),'fr'))){
   const row=document.createElement('button');row.type='button';row.textContent=name(b);list.append(row);rows.set(b,row);
   row.onclick=()=>{const i=selected.indexOf(b);if(i<0)selected.push(b);else selected.splice(i,1);updateChoice();};
  }
@@ -1287,19 +1289,45 @@ function groupAdmin(box,event,bookings,reload){
   const ordered=[first,...rs.filter(b=>b!==first)],e=EVENTS[event];
   pane.querySelector('summary').after(messageButton(()=>texteInscriptionGroupe(e,p.prenom||p.nom,ordered.map(b=>({nom:name(b),code:b.tickets[0].code}))).join('\n'),true));
   pane.querySelector('[data-send]').onclick=ev=>{if(!addr.value.trim()){msg.textContent='Saisis une adresse ou clique sur Générer le message.';addr.focus();return;}if(addr.reportValidity()&&confirm('Envoyer tous les codes de ce groupe à '+addr.value+' ?'))run(ev.target,'groupSend',{group,to:addr.value.trim()},msg);};
+  pane.querySelector('[data-remove]').hidden=rs.some(b=>b.reopened||b.state!=='draft');
   pane.querySelector('[data-remove]').onclick=ev=>{if(confirm('Dissocier ces inscriptions ?'))run(ev.target,'groupRemove',{group},msg);};
+  const available=rs.filter(b=>!b.paymentLinked&&!b.directPayment&&b.state==='pending');
+  if(available.length){
+    const createSlip=document.createElement('details');pane.append(createSlip);
+    createSlip.innerHTML='<summary>Créer un bordereau de règlement</summary><label>Qui règle ?<select>'+available.map(b=>'<option value="'+esc(b.id)+'">'+esc(name(b))+'</option>').join('')+'</select></label><p>Choisissez les inscriptions prises en charge. Le payeur est inclus.</p><div></div><label>Mode de paiement<select><option>Chèque</option><option>Espèces</option><option>Virement</option></select></label><label>Modalité espèces<select>'+CASH_MODES.map(v=>'<option>'+esc(v)+'</option>').join('')+'</select></label><button type="button"></button><p role="status"></p>';
+    const [who,method,cash]=createSlip.querySelectorAll('select'),btn=createSlip.querySelector('button');
+    const choices=available.map(b=>{
+      const line=document.createElement('label'),check=document.createElement('input');
+      check.type='checkbox';check.style.width='auto';line.append(check,document.createTextNode(' '+name(b)+' · '+euros(Math.round(100*b.amount))));
+      createSlip.querySelector('div').append(line);return {b,check};
+    });
+    let selected,total;
+    const sync=()=>{
+      cash.parentElement.hidden=method.value!=='Espèces';
+      for(const {b,check} of choices){check.disabled=b.id===who.value;if(check.disabled)check.checked=true;}
+      selected=choices.filter(x=>x.check.checked).map(x=>x.b);
+      total=selected.reduce((sum,b)=>sum+Math.round(b.amount*100),0);
+      btn.textContent='Créer le bordereau de '+euros(total);
+    };
+    createSlip.onchange=sync;who.onchange=()=>choices.forEach(x=>x.check.checked=false);sync();
+    btn.onclick=()=>{if(confirm(who.selectedOptions[0].text+' règle '+euros(total)+' pour '+selected.map(name).join(', ')+' ? Les dossiers passeront en attente de règlement. Aucun mail ne sera envoyé.'))run(btn,'groupAdminPay',{group,id:who.value,keys:selected.map(b=>b.id+'_0'),revisions:Object.fromEntries(selected.map(b=>[b.id,b.revision])),total,payment:method.value,cashMode:cash.value},createSlip.querySelector('[role=status]'));};
+  }
   const pays=rs.flatMap(b=>b.payments||[]).filter(Boolean);
   for(const b of rs){
    const pay=pays.find(y=>y.items.some(x=>x.key===b.id+'_0'));
-   const line=document.createElement('p');line.textContent=name(b)+' · '+(pay?pay.payer+' · '+pay.ref+(pay.valid?' · validé':' · En attente de règlement'):b.state==='draft'?'Bulletin à compléter':b.paymentPending?'En attente de règlement':'Mode de paiement à choisir');pane.append(line);
+   const line=document.createElement('p');line.textContent=name(b)+' · '+(b.manualStatus||b.directPayment?b.status+' · '+b.payment:pay?pay.payer+' · '+pay.ref+(pay.valid?' · validé':' · En attente de règlement'):b.reopened?'Bulletin rouvert · Vérifier la fiche':b.state==='draft'?'Bulletin à compléter':b.paymentPending?'En attente de règlement':'Bulletin reçu · Aucun règlement associé à ce jour');pane.append(line);
   }
   for(const pay of pays){
    const card=document.createElement('fieldset');pane.append(card);
    card.innerHTML='<legend>'+esc(pay.ref)+' · '+euros(pay.total)+'</legend><strong>'+esc(pay.payer)+' · '+esc(pay.method)+' '+esc(pay.cash)+'</strong>'+pay.items.map(x=>'<p>'+esc(x.name)+' · '+esc(x.extras)+' '+euros(x.amount)+'</p>').join('')+'<p role="status"></p>';
+   const correction=document.createElement('details');card.append(correction);
+   correction.innerHTML='<summary>Corriger le paiement du bordereau</summary><label>Mode<select>'+['Espèces','Chèque','Virement'].map(v=>'<option>'+v+'</option>').join('')+'</select></label><label>Modalité espèces<select>'+CASH_MODES.map(v=>'<option>'+esc(v)+'</option>').join('')+'</select></label><button type="button">Enregistrer le mode de paiement</button>';
+   const [method,cash]=correction.querySelectorAll('select');method.value=pay.method;cash.value=pay.cash||CASH_MODES[0];method.onchange=()=>cash.parentElement.hidden=method.value!=='Espèces';method.onchange();
+   correction.querySelector('button').onclick=ev=>{if(confirm('Appliquer le paiement par '+method.value+' aux '+pay.items.length+' inscriptions du bordereau '+pay.ref+' ?'))run(ev.target,'groupMethod',{group,ref:pay.ref,payment:method.value,cashMode:cash.value,previous:pay.method,previousCash:pay.cash||'',valid:pay.valid},card.querySelector('[role=status]'));};
    for(const [action,title] of [['groupConfirm','Valider le règlement reçu'],['groupUndo','Annuler la prise en charge']]){
     if(pay.valid&&action==='groupConfirm')continue;
     const btn=document.createElement('button');btn.type='button';btn.textContent=title;if(action==='groupUndo')btn.className='secondary';card.append(btn);
-    btn.onclick=()=>{if(confirm(title+' · '+pay.ref+' · '+euros(pay.total)+' ?'))run(btn,action,{group,ref:pay.ref},card.querySelector('[role=status]'));};
+    btn.onclick=()=>{if(confirm(title+' · '+pay.ref+' · '+euros(pay.total)+' ? Cette opération concerne les '+pay.items.length+' inscriptions du bordereau.'))run(btn,action,{group,ref:pay.ref},card.querySelector('[role=status]'));};
    }
   }
  }
@@ -1373,6 +1401,7 @@ function prebookPanel(frame, event, e) {
     }
   }
 
+  const cancelled=document.createElement('details');panel.append(cancelled);cancelled.hidden=true;
   const others = document.createElement('details');
   others.innerHTML = '<summary>Autres inscriptions (saisie manuelle admin)</summary>';
   panel.append(others); others.hidden = true;
@@ -1402,18 +1431,27 @@ function prebookPanel(frame, event, e) {
 
   function actions(cell, booking) {
     const state = booking.state || 'draft';
+    const ficheLabel=booking.status==='Annulée'?'Annulée':booking.manualStatus?booking.status:booking.reopened?'Bulletin rouvert · Vérifier le dépôt précédent':state==='validated'?'Inscription validée':booking.paymentPending?'En attente de règlement':state==='pending'&&booking.group?'Bulletin reçu · Aucun règlement associé à ce jour':'';
     const label = { draft: 'Bulletin à compléter', partial: 'Équipe en cours de saisie', pending: 'Bulletin complété · À valider', validated: 'Inscription validée' };
-    const st = document.createElement('div'); st.style.fontWeight = 'bold'; st.textContent = booking.paymentPending?'En attente de règlement':booking.reopened?'Bulletin rouvert pour correction':label[state]; if(state==='pending')st.style.color=booking.paymentPending?'#914407':'#15578b';cell.append(st);
+    const st = document.createElement('div'); st.style.fontWeight = 'bold'; st.textContent = ficheLabel||label[state]; if(state==='pending')st.style.color=booking.paymentPending?'#914407':'#15578b';cell.append(st);
 
     const details = document.createElement('details'); details.className = 'bulletin-details';
-    const summary = document.createElement('summary'); summary.textContent = 'Détail et modification du bulletin'; details.append(summary);
+    const summary = document.createElement('summary'); summary.textContent = 'Voir la fiche'; details.append(summary);
 
     const infoBox = document.createElement('div'); infoBox.className = 'small'; infoBox.style.margin = '8px 0';
-    const payLabel = booking.payment && booking.payment !== 'À préciser' ? 'Paiement : ' + booking.payment + (booking.cashMode ? ' (' + booking.cashMode + ')' : '') + ' · ' + euros(Math.round(100 * booking.amount)) : '';
+    const payLabel = booking.payment && booking.payment !== 'Groupe' && booking.payment !== 'À préciser' ? 'Paiement : ' + booking.payment + (booking.cashMode ? ' (' + booking.cashMode + ')' : '') + ' · ' + euros(Math.round(100 * booking.amount)) : '';
     [booking.id ? 'Dossier : ' + booking.id : '', booking.reference ? 'Réf. paiement : ' + booking.reference : '', payLabel, booking.meals ? 'Repas : ' + booking.meals : ''].filter(Boolean).forEach(txt => {
       const p = document.createElement('p'); p.style.margin = '2px 0'; p.textContent = txt; infoBox.append(p);
     });
     if(booking.paymentPending&&booking.rulesRecorded===false){const warn=document.createElement('p');warn.textContent='Acceptation du règlement du concours à vérifier séparément.';infoBox.append(warn);}
+    if(booking.group){
+      const p=document.createElement('p');
+      p.textContent=booking.directPayment?'Paiement individuel, hors bordereau commun.':booking.payer?'Règlement pris en charge par '+booking.payer:booking.reopened?'Le bulletin a été rouvert. Vérifiez le dernier dépôt ci-dessous.':'Un membre du groupe peut régler pour ce pêcheur avec son propre code. Le bulletin et le règlement sont enregistrés séparément.';
+      infoBox.append(p);
+    }
+    const metaInfo=document.createElement('p');
+    metaInfo.textContent=[booking.submittedAt?'Bulletin du '+new Date(booking.submittedAt).toLocaleDateString('fr-FR',{timeZone:'Europe/Paris'}):'',booking.signedPlace?'Fait à '+booking.signedPlace:'',booking.rulesValue?'Règlement du concours · '+booking.rulesValue:'',booking.reopenedAt?'Réouverture le '+new Date(booking.reopenedAt).toLocaleString('fr-FR',{timeZone:'Europe/Paris'}):''].filter(Boolean).join(' · ');
+    infoBox.append(metaInfo);
     details.append(infoBox);
 
     const editForm = document.createElement('form'); editForm.className = 'bulletin-edit-form';
@@ -1425,45 +1463,87 @@ function prebookPanel(frame, event, e) {
         FIELDS.map(([kField, lbl]) => '<label class="' + (kField === 'adresse' ? 'wide' : '') + '">' + lbl + '<input name="p' + i + '_' + kField + '" value="' + esc(p[kField] || '') + '" maxlength="' + (kField === 'tel' ? 25 : 160) + '"></label>').join('') +
         '</div></fieldset>';
     }
-    let mealsHtml = menu.length ? '<fieldset><legend>Repas supplémentaires</legend><p class="small" style="margin-bottom:8px">' + esc(mealNoteText(event, e)) + '</p>' + menu.map(([mName, mPrice], idx) => '<label class="meal"><span>' + esc(mName) + ' (' + euros(mPrice) + ')</span><input type="number" min="0" max="99" step="1" name="meal' + idx + '" value="' + Number(quantities[idx] || 0) + '"></label>').join('') + '</fieldset>' : '';
-    const currentStatus = booking.paymentPending?'En attente de règlement':booking.status || 'À vérifier', currentPayment = booking.payment || 'À préciser', currentCashMode = booking.cashMode || CASH_MODES[0];
+    let mealsHtml = menu.length ? '<fieldset><legend>Repas supplémentaires</legend><p class="small" style="margin-bottom:8px">' + esc(mealNoteText(event, e)) + '</p>' + menu.map(([mName, mPrice], idx) => '<label class="meal"><span>' + esc(mName) + ' (' + euros(mPrice) + ')</span><input type="number" min="0" max="99" step="1" required name="meal' + idx + '" value="' + Number(quantities[idx] || 0) + '"></label>').join('') + '</fieldset>' : '';
+    const currentStatus = booking.paymentPending?'En attente de règlement':booking.status || 'À vérifier', currentPayment = booking.payment==='Groupe'?'À préciser':booking.payment || 'À préciser', currentCashMode = booking.cashMode || CASH_MODES[0];
 
-    editForm.innerHTML = fieldsHtml + mealsHtml +
+    editForm.innerHTML = fieldsHtml + '<label>Fait à<input name="signedAt" maxlength="160" value="'+esc(String(booking.signedPlace||''))+'"></label><label>Tarif hors suppléments (€)<input name="base" required type="number" step="0.01" min="0" value="'+(baseCents/100).toFixed(2)+'"></label>' + mealsHtml +
+      (booking.paymentLinked?'<p>Ce bordereau couvre une ou plusieurs inscriptions. Le statut de cette fiche est indépendant de la validation du bordereau. Corrigez le mode de paiement dans le groupe. Pour modifier un montant, annuler ou rouvrir le dossier, annulez d’abord la prise en charge du bordereau.</p>':booking.group?'<p>Choisissez un mode pour enregistrer un paiement individuel, ou laissez « À préciser » pour permettre le règlement par le groupe.</p>':'') +
       '<div class="grid"><label>Mode de paiement<select name="payment">' + ['À préciser', 'Chèque', 'Virement', 'Espèces'].map(opt => '<option value="' + opt + '"' + (currentPayment === opt ? ' selected' : '') + '>' + opt + '</option>').join('') + '</select></label>' +
       '<label data-admin-cash-wrap' + (currentPayment === 'Espèces' ? '' : ' hidden') + '>Modalité espèces<select name="cashMode">' + CASH_MODES.map(opt => '<option value="' + esc(opt) + '"' + (currentCashMode === opt ? ' selected' : '') + '>' + esc(opt) + '</option>').join('') + '</select></label>' +
-      '<label>Statut du dossier<select name="status">' + ['À vérifier', 'En attente de règlement', 'Confirmée', 'Annulée'].map(opt => '<option value="' + opt + '"' + (currentStatus === opt ? ' selected' : '') + '>' + opt + '</option>').join('') + '</select></label></div>' +
+      '<label>Statut du dossier<select name="status">' + ['Préinscrit','À vérifier','Bulletin reçu', 'En attente de règlement', 'Confirmée', 'Annulée'].map(opt => '<option value="' + opt + '"' + (currentStatus === opt ? ' selected' : '') + '>' + opt + '</option>').join('') + '</select></label></div>' +
       '<label style="margin-top:8px">Message / Note<textarea name="note" rows="2" maxlength="1000">' + esc(booking.note || '') + '</textarea></label>' +
       '<p style="margin:8px 0">Total calculé : <strong data-edit-total>' + euros(totalCents({ base: baseCents, meals: menu }, quantities)) + '</strong></p>' +
       '<button type="submit">Enregistrer les modifications</button><p data-edit-status role="status" class="small"></p>';
 
     const syncEditForm = () => {
       const q = menu.map((_, idx) => Number(editForm.elements['meal' + idx]?.value || 0));
-      editForm.querySelector('[data-edit-total]').textContent = euros(totalCents({ base: baseCents, meals: menu }, q));
+      editForm.querySelector('[data-edit-total]').textContent = euros(totalCents({ base: Math.round(Number(editForm.elements.base.value)*100), meals: menu }, q));
       editForm.querySelector('[data-admin-cash-wrap]').hidden = editForm.elements.payment.value !== 'Espèces';
     };
-    editForm.oninput = syncEditForm; editForm.onchange = syncEditForm;
-    editForm.onsubmit = async ev => {
-      ev.preventDefault(); const btn = editForm.querySelector('button[type="submit"]'), stMsg = editForm.querySelector('[data-edit-status]');
-      if (btn.disabled) return; btn.disabled = true; stMsg.textContent = 'Enregistrement en cours…';
-      try {
-        const updatedPlayers = Array.from({ length: e.team }, (_, i) => Object.fromEntries(FIELDS.map(([kField]) => [kField, editForm.elements['p' + i + '_' + kField].value.trim()])));
-        const updatedMeals = menu.map((_, idx) => Number(editForm.elements['meal' + idx]?.value || 0));
-        const payVal = editForm.elements.payment.value;
-        await adminCall('adminUpdateBooking', { event, id: booking.id, people: updatedPlayers, meals: updatedMeals, payment: payVal, cashMode: payVal === 'Espèces' ? editForm.elements.cashMode.value : '', status: editForm.elements.status.value, note: editForm.elements.note.value.trim() });
-        listMemory.delete(event); stMsg.textContent = 'Bulletin mis à jour !'; await reload();
-      } catch (err) { stMsg.textContent = err.message; btn.disabled = false; }
+    const form=editForm.elements;
+    const saveBtn=editForm.querySelector('button[type=submit]'),msg=editForm.querySelector('[data-edit-status]');
+    const editBtn=document.createElement('button'),cancel=document.createElement('button');
+    editBtn.type=cancel.type='button';editBtn.className=cancel.className='secondary';
+    editBtn.textContent='Modifier la fiche';cancel.textContent='Abandonner les modifications';
+    const fields=[...editForm.querySelectorAll('input,textarea,select')];
+    const initial=Object.fromEntries(fields.map(x=>[x.name,x.value]));
+    const changed=k=>form[k].value!==initial[k];
+    editForm.append(editBtn,cancel);
+    function editing(on){
+      for(const field of fields)field.disabled=!on;
+      editBtn.hidden=on;saveBtn.hidden=cancel.hidden=!on;
+    }
+    editing(false);
+    editBtn.onclick=()=>editing(true);
+    cancel.onclick=()=>{editForm.reset();syncEditForm();editing(false);msg.textContent='';};
+    editForm.oninput=syncEditForm;editForm.onchange=syncEditForm;
+    editForm.onsubmit=async ev=>{
+      ev.preventDefault();
+      if(saveBtn.disabled||saveBtn.hidden)return;
+      const patch={},summary=[];
+      const people=players.map((_,i)=>Object.fromEntries(FIELDS.map(([k])=>k).filter(k=>changed('p'+i+'_'+k)).map(k=>[k,form['p'+i+'_'+k].value.trim()])));
+      if(people.some(x=>Object.keys(x).length)){patch.people=people;summary.push('Coordonnées');}
+      for(const k of ['signedAt','note'])if(changed(k)){patch[k]=form[k].value.trim();summary.push(k==='note'?'Message':'Lieu');}
+      if(changed('base')||menu.some((_,i)=>changed('meal'+i))){
+        patch.base=Math.round(Number(form.base.value)*100);
+        patch.meals=menu.map((_,i)=>Number(form['meal'+i].value));
+        summary.push('Nouveau total de '+editForm.querySelector('[data-edit-total]').textContent);
+      }
+      if(changed('payment')||form.payment.value==='Espèces'&&changed('cashMode')){
+        patch.payment=form.payment.value;patch.cashMode=form.cashMode.value;
+        summary.push('Paiement '+patch.payment+(booking.group&&patch.payment!=='À préciser'?' en individuel':''));
+      }
+      if(changed('status')){
+        patch.status=form.status.value;patch.confirmStatus=true;
+        summary.push(currentStatus+' → '+patch.status);
+        if(patch.status==='Préinscrit')summary.push('Le pêcheur pourra soumettre à nouveau le bulletin avec son code.');
+        if(patch.status==='Annulée')summary.push('La place sera libérée. La fiche restera accessible aux administrateurs.');
+        if(currentStatus==='Annulée')summary.push('La fiche redeviendra publique et utilisera une place.');
+      }
+      if(!summary.length){msg.textContent='Aucune modification.';return;}
+      if(!confirm(booking.tickets.map(t=>t.name).join(' et ')+'\n'+summary.join('\n')+'\nEnregistrer ces changements ?'))return;
+      saveBtn.disabled=cancel.disabled=true;msg.textContent='Enregistrement en cours…';
+      try{
+        const send=()=>adminCall('adminUpdateBooking',{event,id:booking.id,revision:booking.revision,...patch});
+        try{await send();}catch(err){
+          if(!err.message.includes('Quota atteint')||!confirm(err.message))throw err;
+          patch.overrideQuota=true;await send();
+        }
+        listMemory.delete(event);msg.textContent='Fiche enregistrée.';editing(false);await reload();
+      }catch(err){msg.textContent=err.message;saveBtn.disabled=cancel.disabled=false;}
     };
-    if(!booking.group)details.append(editForm);else st.textContent='Groupe · '+(booking.paymentPending?'En attente de règlement':state==='pending'?'Bulletin reçu · Mode de paiement à choisir':label[state]);
+    details.append(editForm);
     cell.append(details);
-
-    for (const [decision, title] of [['validate', 'Valider le paiement reçu'], ['reset', 'Rouvrir pour correction']]) {
-      if (decision==='validate' && booking.group)continue;
-      if (decision === 'validate' ? state !== 'pending' : state === 'draft') continue;
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'pre-copy'; b.textContent = title; cell.append(b);
+    if(booking.reopened&&!booking.canRestore&&!booking.manualStatus){
+      const warn=document.createElement('p');warn.textContent='Aucun dépôt complet restaurable automatiquement. Vérifiez les données avant toute nouvelle saisie.';details.append(warn);
+    }
+    for (const [decision, title] of [['validate', 'Valider le paiement reçu'], ['restore', 'Restaurer le bulletin précédent']]) {
+      if(decision==='restore'?(!booking.canRestore||state==='cancelled'):(booking.group&&!booking.directPayment)||booking.reopened||state!=='pending'||!booking.paymentPending)continue;
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'pre-copy'; b.textContent = title; (decision==='restore'?details:cell).append(b);
       b.onclick = async () => {
-        if (!confirm(title + ' pour ' + booking.tickets.map(t => t.name).join(' et ') + ' ?')) return;
+        if (!confirm(title + ' pour ' + booking.tickets.map(t => t.name).join(' et ') + ' ?'+(decision==='restore'?' La restauration reprend uniquement l’acceptation enregistrée lors du dernier dépôt. Aucun paiement ne sera validé.':''))) return;
         b.disabled = true;
-        try { await adminCall('review', { event, id: booking.id, decision }); listMemory.delete(event); await reload(); }
+        try { await adminCall('review', { event, id: booking.id, decision,revision:booking.revision }); listMemory.delete(event); await reload(); }
         catch (err) { out.textContent = err.message; b.disabled = false; }
       };
     }
@@ -1479,9 +1559,17 @@ function prebookPanel(frame, event, e) {
     const n = ++readNumber; load.textContent = 'Chargement des préinscriptions…';
     try {
       const r = await adminCall('codes', { event });
+      if (r.adminVersion !== 6) throw Error('La version Apps Script ne correspond pas à cette page. Vérifiez le déploiement avant de modifier les fiches.');
       if (n !== readNumber || !panel.isConnected) return;
       exporter.disabled = false; exporter.onclick = () => downloadRoster(event, [...r.bookings, ...(r.otherBookings || [])]);
       quotaNote.textContent=r.mailWarning||(r.mailTrackingVersion!==3?'Suivi indisponible sur ce déploiement.':r.mailQuota==null?'Quota Google indisponible.':'Quota Google au dernier chargement · '+r.mailQuota+' destinataire(s) restant(s).');
+      cancelled.replaceChildren();
+      const lost=r.cancelledBookings||[],head=document.createElement('summary');
+      head.textContent='Inscriptions annulées ('+lost.length+')';cancelled.append(head);cancelled.hidden=!lost.length;
+      for(const b of lost){
+        const div=document.createElement('div'),title=document.createElement('strong');
+        title.textContent=b.tickets.map(t=>t.name).join(' et ');div.append(title);actions(div,b);cancelled.append(div);
+      }
       groupAdmin(groups,event,r.bookings,reload);
       loadedBookings = r.bookings; display(loadedBookings); otherCodes(r.otherBookings || []);
       load.textContent = r.bookings.length ? '' : 'Aucune préinscription pour ce concours.';
@@ -1831,7 +1919,7 @@ function personalForm(event, code, data, selection) {
     const players = people.map((_, i) => Object.fromEntries(FIELDS.map(([k]) => [k, form.elements['p' + i + '_' + k].value.trim()])));
     const msg = form.querySelector('[role=status]'); msg.textContent = 'Envoi du bulletin…';
     try {
-      const r = await personalCall({ action: 'personalSave', group:data.group||'', event, code, selection, people: players, signedAt: form.elements.signedAt.value.trim(), signature: form.elements.signature.value.trim(), accepted: people.every((_, i) => form.elements['accept' + i].checked), version: data.version, payment: payMethod, cashMode: cashChoice, meals: data.captain ? quantities() : undefined, note: form.elements.note.value.trim() });
+      const r = await personalCall({ action: 'personalSave', revision:data.revision, group:data.group||'', event, code, selection, people: players, signedAt: form.elements.signedAt.value.trim(), signature: form.elements.signature.value.trim(), accepted: people.every((_, i) => form.elements['accept' + i].checked), version: data.version, payment: payMethod, cashMode: cashChoice, meals: data.captain ? quantities() : undefined, note: form.elements.note.value.trim() });
       listMemory.delete(event);
       if (form.isConnected) receipt('pending', r.payment, r.amount, r.reference, players, r.cashMode || cashChoice);
     } catch (err) { msg.textContent = err.message; }
