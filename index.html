@@ -417,7 +417,7 @@ async function service(url, opts = {}) {
     const r = await fetch(url, { cache: 'no-store', signal: controller.signal, ...opts });
     if (!r.ok) throw Error('Service indisponible. Réessayez.');
     const data = await r.json();
-    if (!data.ok) throw Object.assign(Error(data.message || 'La demande a échoué.'),{mailStatus:data.mailStatus});
+    if (!data.ok) throw Object.assign(Error(data.message || 'La demande a échoué.'),{mailStatus:data.mailStatus,serverReply:true});
     return data;
   } catch (err) {
     if (err.name === 'AbortError') throw Error('Le service tarde à répondre. Réessayez avec les mêmes informations pour vérifier la réservation.');
@@ -1969,6 +1969,45 @@ function showSlip(box,lines,ctx,ref,mail){
  box.querySelector('button').onclick=()=>window.print();
  mailOption(box,ctx,ref,mail);
 }
+// Après une réponse incertaine, consulter la fiche sans répéter la demande d’écriture.
+async function verifierEnvoi(ctx,form,btn,msg,err,group=false){
+  if(!form.isConnected)return;
+  const source=err.serverReply?err.message:'La réponse du serveur n’est pas arrivée correctement.';
+  const first=group?'Votre bulletin a été transmis. ':'';
+  const uncertain=!err.serverReply||/non confirmé|a changé|déjà transmise|périmée|déjà pris en charge/i.test(source);
+  msg.setAttribute('role','alert');msg.classList.add('warning');
+  const label=group?'bordereau':'bulletin';
+  const check=async()=>{
+    if(!form.isConnected)return;
+    btn.disabled=true;
+    msg.textContent=first+'Vérification du '+label+' en cours… Ne renvoyez rien.';
+    msg.scrollIntoView({block:'center'});
+    try{
+      const latest=await personalCall({...ctx,action:group?'personalGroup':'personalRead'});
+      if(!form.isConnected)return;
+      if(group&&latest.covered){
+        await groupCheckout(form.closest('#result'),ctx,latest);
+        return;
+      }
+      if(!group&&['pending','validated'].includes(latest.state)&&latest.accepted&&latest.id===ctx.id){
+        listMemory.delete(ctx.event);
+        personalForm(ctx.event,ctx.code,latest,ctx.selection);
+        const area=main.querySelector('#result');
+        if(!latest.group){
+          const notice=document.createElement('p');notice.textContent='Votre bulletin est enregistré. Vérifiez les informations ci-dessous avant de régler.';area.prepend(notice);
+        }
+        area.scrollIntoView({block:'start'});return;
+      }
+      msg.textContent=first+(group?'Aucune prise en charge n’est visible pour le moment. ':'La finalisation du bulletin n’est pas confirmée pour le moment. ')+(err.serverReply&&!/non confirmé/.test(source)?source+' ':'')+'Vos réponses restent affichées. Vérifiez à nouveau avant de renvoyer.';
+      btn.disabled=false;
+    }catch(readError){
+      msg.textContent=first+'Impossible de vérifier le '+label+'. Ne recommencez pas l’inscription. Gardez cette page ouverte, vérifiez votre connexion puis utilisez le bouton ci-dessous. Si le problème persiste, contactez l’association au 06 37 70 37 31.';
+    }
+    const retry=document.createElement('button');retry.type='button';retry.textContent='Vérifier sans renvoyer';retry.onclick=check;msg.append(document.createElement('br'),retry);
+  };
+  if(uncertain)await check();
+  else{msg.textContent=first+source;msg.scrollIntoView({block:'center'});btn.disabled=false;}
+}
 async function groupCheckout(box,ctx,data){
  box.classList.add('panel');box.textContent='Chargement du groupe…';
  try{
@@ -2008,9 +2047,9 @@ async function groupCheckout(box,ctx,data){
    if(f.elements.scope.value==='some'&&keys.length<2){msg.textContent='Cochez au moins une autre participation.';return;}
    btn.disabled=true;msg.textContent='Enregistrement du règlement…';
    try{const res=await personalCall({...ctx,action:'personalPay',group:s.group,keys,total,all:f.elements.scope.value==='all',payment:f.elements.payment.value,cashMode:f.elements.cashMode.value,visit:f.passage.read()});groupCheckout(box,ctx,res);}
-   catch(err){msg.textContent=err.message;btn.disabled=false;}
+   catch(err){await verifierEnvoi(ctx,f,btn,msg,err,true);}
   };
- }catch(err){box.textContent=err.message;const btn=document.createElement('button');btn.textContent='Réessayer';btn.onclick=()=>groupCheckout(box,ctx);box.append(btn);}
+ }catch(err){box.textContent='Le bulletin est enregistré. Impossible de charger le règlement du groupe. '+(err.serverReply?err.message:'Vérifiez votre connexion.')+' ';const btn=document.createElement('button');btn.textContent='Réessayer';btn.onclick=()=>groupCheckout(box,ctx);box.append(btn);}
 }
 
 function personalForm(event, code, data, selection) {
@@ -2079,8 +2118,9 @@ function personalForm(event, code, data, selection) {
       const r = await personalCall({ action: 'personalSave', revision:data.revision, group:data.group||'', event, code, selection, people: players, signedAt: form.elements.signedAt.value.trim(), signature: form.elements.signature.value.trim(), accepted: people.every((_, i) => form.elements['accept' + i].checked), version: data.version, payment: payMethod, cashMode: cashChoice,visit:form.passage?.read()||'', meals: data.captain ? quantities() : undefined, note: form.elements.note.value.trim() });
       listMemory.delete(event);
       if (form.isConnected) receipt('pending', r.payment, r.amount, r.reference, players, r.cashMode || cashChoice,r.visit);
-    } catch (err) { msg.textContent = err.message; }
-    finally { button.disabled = false; }
+    } catch (err) {
+      await verifierEnvoi({...ctx,id:data.id},form,button,msg,err);
+    }
   };
 }
 </script>
