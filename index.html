@@ -199,7 +199,7 @@ body:has(.group-dialog[open]){overflow:hidden}
 
 <script>
 const SETTINGS = {
-  endpoint: 'https://script.google.com/macros/s/AKfycbzFhDCgyKuVsvrQkR0ZwIcB-7YcubiusdCdQ5WIoo_xoiTdDnl51ZbLlXCWwI_epNCt/exec',
+  endpoint: 'https://script.google.com/macros/s/AKfycbwa1B6-1mj1Xu3osa5OnS7eCj_QNA2DvV9SY_gEKr625v9AFvEMbQfvAqwgb3IlIfrs/exec',
   openRules: 'assets/reglement-open.pdf#page=1',
   openVersion: 'open-2027-v2'
 };
@@ -375,6 +375,7 @@ function sortedEventsEntries() {
 }
 
 let busy = false, capacity = {}, activeKey = '', current = null, oldUrl = '';
+let maintenance=false;
 let adminSecret = '', selectedEvent = 'emmanchement';
 let catalogReady = false, loadError = '', catalogRequest = null;
 const backLink = '<a class="back" href="#">‹ Tous les concours</a>';
@@ -454,7 +455,7 @@ function refreshCatalog() {
       }
       Object.assign(EVENTS, data.catalog);
       capacity = data.events;
-      catalogReady = true;
+      maintenance=data.maintenance===true;catalogReady = true;
       try { sessionStorage.removeItem('catalog:' + SETTINGS.endpoint); } catch {}
       return data;
     }).finally(() => { catalogRequest = null; });
@@ -569,7 +570,7 @@ function formView(k) {
     '<section class="panel" id="eventHeaderPanel"><p class="eyebrow">' + esc(e.date) + '</p><h1>' + esc(e.title) + '</h1><p><strong>' + esc(e.place) + '</strong> · ' + formatLabel(e) + '</p><p>' + esc(e.start) + '</p><p>' + esc(e.hours) + '</p><div id="preRulesWrap"></div><p style="margin-top:10px"><a href="#liste/' + k + '">Voir les inscrits</a></p></section>' +
     (!available ? '<div class="warning">' + (ready(e) ? availability(k) + '.' : 'Le formulaire sera ouvert après publication du règlement de ce concours.') + ' Renseignements au <a href="tel:+33637703731">06.37.70.37.31</a>.</div>' : '') +
     (!SETTINGS.endpoint ? '<p class="warning">Les inscriptions en ligne ne sont pas encore activées. Renseignements au 06.37.70.37.31.</p>' : '') +
-    '<form id="registration"><div class="panel" style="background:#f0f7ef"><h2>Préinscription en ligne · ' + (team ? 'Équipe de 2' : 'Individuel') + '</h2><p>' + esc(introText) + '</p></div>' +
+    '<form id="registration"><div class="panel" style="background:#f0f7ef"><h2>Préinscription en ligne · ' + (team ? 'Équipe de 2' : 'Individuel') + '</h2><p>' + esc(introText) + '</p><p class="warning">'+avisPaiement(k)+'</p></div>' +
     Array.from({ length: e.team }, (_, i) => preParticipant(i, e.team)).join('') +
     '<p class="small">Le prénom et le nom ' + (team ? 'des pêcheurs' : 'du pêcheur') + ' figureront dans la liste publique des préinscrits.</p><button id="submit">' + (team ? 'Envoyer la préinscription d’équipe' : 'Envoyer ma préinscription') + '</button><p id="feedback" role="status"></p></form><section id="result" class="result" aria-live="polite"></section>';
   main.querySelector('#preRulesWrap').append(ruleControl(e));
@@ -640,20 +641,12 @@ function installerSuivi(btn,box,items){
 function route() {
   if(location.hash.startsWith('#reception/')){receptionPage(location.hash.slice(11));return;}
   if (busy) return;
-  if (location.hash !== '#administration' && SETTINGS.endpoint && !catalogReady) {
-    if (!location.hash.slice(1) && !loadError) {
-      home();
-      const note = document.createElement('p');
-      note.setAttribute('role', 'status');
-      note.textContent = 'Actualisation des places disponibles…';
-      main.querySelector('.hero').after(note);
-    } else if (!loadError && Object.hasOwn(EVENTS, location.hash.slice(1))) {
-      const id = location.hash.slice(1);
-      main.innerHTML = backLink + '<section class="panel"><h1>' + esc(EVENTS[id].title) + '</h1><p>' + esc(EVENTS[id].place) + '</p><p role="status">Actualisation du formulaire…</p></section>';
-    } else {
-      showLoading();
+  if(location.hash!=='#administration'){
+    if(!catalogReady){showLoading();return;}
+    if(maintenance){
+      main.innerHTML='<section class="panel"><h1>Site en maintenance</h1><p>Les inscriptions sont temporairement suspendues. Merci de revenir un peu plus tard.</p><button type="button">Vérifier la réouverture</button></section>';
+      main.querySelector('button').onclick=()=>location.reload();return;
     }
-    return;
   }
   const k = location.hash.slice(1);
   activeKey = Object.hasOwn(EVENTS, k) ? k : '';
@@ -900,6 +893,20 @@ function adminPage() {
   nav.className = 'admin-sections'; nav.setAttribute('aria-label', 'Rubriques administrateur');
   nav.innerHTML = '<button type="button" data-pre>Préinscriptions & Codes</button><button type="button" data-settings>Paramètres du concours</button>';
   box.prepend(nav);
+  const maint=document.createElement('button'),notice=document.createElement('p');
+  maint.type='button';notice.setAttribute('role','status');box.prepend(maint,notice);
+  function paintMaintenance(){
+    maint.textContent=maintenance?'Maintenance active · Rouvrir le site':'Mettre le site en maintenance';
+    maint.style.background=maintenance?'#16593e':'#99361e';
+    notice.textContent=maintenance?'Accès public suspendu. L’administration reste accessible.':'Le site est ouvert au public.';
+  }
+  paintMaintenance();
+  maint.onclick=async()=>{
+    if(!confirm(maintenance?'Rouvrir le site aux pêcheurs ?':'Suspendre les inscriptions sur tous les concours ? Les formulaires ouverts ne pourront plus être envoyés.'))return;
+    maint.disabled=true;
+    try{const res=await adminCall('maintenance',{active:!maintenance,previous:maintenance});maintenance=res.maintenance;paintMaintenance();}
+    catch(err){notice.textContent=err.message;}finally{maint.disabled=false;}
+  };
   const area = box.querySelector('#eventAdmin'), choose = box.querySelector('#choose');
   drawChoices();
   let section = 'pre';
@@ -1142,11 +1149,11 @@ function texteInscriptionGroupe(e,prenom,liste){
     'Ouvrez ce lien, saisissez le code correspondant et cliquez sur « Ouvrir ma fiche ». Le site retrouve automatiquement le concours associé à ce code.','',
     'Vérifiez les noms et prénoms, puis complétez les coordonnées demandées (adresse, code postal, commune et téléphone). Si vous ne disposez pas d’une adresse mail, vous pouvez laisser ce champ vide.','',
     'Dans la rubrique des repas, indiquez uniquement le nombre de repas supplémentaires à réserver. Laissez la quantité à zéro si vous ne souhaitez aucun supplément.','',
-    'Lisez le règlement, cochez la case d’acceptation'+(equipe?' pour chacun des deux pêcheurs':'')+', indiquez le lieu de signature dans « Fait à », puis saisissez votre prénom et votre nom dans « Signature ». Vérifiez les informations avant de cliquer sur « Envoyer le bulletin ».','',
+    'Choisissez obligatoirement le mode de paiement prévu, même si une autre personne du groupe règle pour vous. Aucun paiement ne sera accepté sur place le jour du concours. Lisez le règlement, cochez la case d’acceptation'+(equipe?' pour chacun des deux pêcheurs':'')+', indiquez le lieu de signature dans « Fait à », puis saisissez votre prénom et votre nom dans « Signature ». Vérifiez les informations avant de cliquer sur « Envoyer le bulletin ».','',
     'Si vous remplissez plusieurs bulletins, vous pouvez fermer la page de paiement après chaque envoi. Rouvrez ensuite le lien avec le code suivant. Les bulletins déjà envoyés restent enregistrés.','',
     '3. Qui règle les inscriptions ?','',
     'Avant de préparer un règlement groupé, attendez que tous les bulletins concernés soient envoyés. La personne qui règle doit ensuite rouvrir '+(equipe?'la fiche de son équipe avec le code de cette équipe.':'sa propre fiche avec son code personnel.')+' Si nécessaire, cliquez sur « Actualiser le groupe ».','',
-    'Choisissez votre mode de paiement, puis l’une des trois options suivantes.','',
+    'Vérifiez le mode de paiement proposé, puis choisissez l’une des trois options suivantes.','',
     '• « Ma participation uniquement » : vous réglez '+(equipe?'pour votre équipe seulement.':'uniquement votre inscription.')+' Les autres participants règlent de leur côté.','',
     '• « La totalité des inscriptions du groupe » : vous effectuez un seul règlement pour tout le groupe. Cette option est disponible lorsque tous les bulletins sont envoyés et qu’aucune inscription n’est déjà prise en charge.','',
     '• « Ma participation et celle des personnes cochées » : votre '+(equipe?'équipe est déjà sélectionnée. Cochez uniquement les autres équipes':'participation est déjà sélectionnée. Cochez uniquement les autres pêcheurs')+' que vous souhaitez inclure dans votre règlement.',
@@ -1206,6 +1213,58 @@ function messageFisher(e,bookingId,playerName,code,baseCents){
   ].join('\n');
 
 }
+function ouvrirRelance(event,e,b,ticket,channel){
+  const dlg=document.createElement('dialog');
+  dlg.className='group-dialog';dlg.setAttribute('aria-label','Relance manuelle');
+  dlg.innerHTML='<header><h2>Relance manuelle</h2><button type="button" class="secondary">Fermer</button></header><p data-target></p><label>Date limite de réception du règlement<input type="date" required></label><p class="small">La date sert à rédiger le message. Aucun envoi ni aucune annulation automatique.</p><textarea aria-label="Message de relance" readonly></textarea><footer><button type="button" data-copy>Copier pour Messenger</button><button type="button" data-mail>Envoyer le mail</button><button type="button" data-sms>Préparer le SMS</button><span role="status"></span></footer>';
+  const date=dlg.querySelector('input'),body=dlg.querySelector('textarea'),copy=dlg.querySelector('[data-copy]'),mail=dlg.querySelector('[data-mail]'),msg=dlg.querySelector('[role=status]');
+  const address=String(ticket.mail||'').trim(),key='limite-relance:'+event;
+  const usable=/^[^\s@,;<>?&#]+@[^\s@,;<>?&#]+\.[^\s@,;<>?&#]+$/.test(address);
+  dlg.querySelector('[data-target]').textContent=ticket.name+' · '+(usable?address:'Aucune adresse mail utilisable. Copie le message dans une conversation privée.');
+  const slot=b.tickets.indexOf(ticket),mobile=String(b.players[slot]?.tel||'').replace(/[^+0-9]/g,''),sms=dlg.querySelector('[data-sms]');
+  sms.hidden=!/^\+?\d{6,15}$/.test(mobile);
+  if(!sms.hidden)dlg.querySelector('[data-target]').append(' · '+mobile);
+  if(limiteMars(event)){date.value='2027-03-14';date.readOnly=true;}else date.min=today();
+  try{const prev=sessionStorage.getItem(key);if(!limiteMars(event)&&prev&&prev>=date.min)date.value=prev;}catch{}
+  mail.hidden=!usable;
+  const refresh=()=>{
+    body.value='';msg.textContent='';copy.disabled=mail.disabled=sms.disabled=true;
+    if(!date.value||!date.validity.valid){msg.textContent='Choisis une date limite à partir d’aujourd’hui.';return;}
+    const limit=limiteMars(event)?'14 mars 2027':date.value.split('-').reverse().join('/');
+    try{sessionStorage.setItem(key,date.value);}catch{}
+    const lines=['Bonjour '+[b.players[slot].prenom,b.players[slot].nom].filter(Boolean).join(' ')+',','',e.title+' · '+e.date,'',
+      b.paymentLinked?'Votre participation figure sur le bordereau '+b.reference+'. Vérifiez avec la personne qui règle pour vous que le paiement a bien été effectué. Ne payez pas deux fois.':
+      b.missingPayment||b.status==='Préinscrit'?'Votre inscription reste à finaliser. Ouvrez votre fiche avec le code ci-dessous, complétez le bulletin et choisissez votre mode de règlement.':
+      'Nous attendons encore la confirmation de votre règlement par '+String(b.payment).toLowerCase()+'. Si vous avez déjà payé, indiquez-nous la date du règlement sans payer une seconde fois.',
+      '',SITE_URL+'#mon-inscription','Votre code personnel est '+ticket.code+'.',
+      '','Aucun paiement ne sera accepté sur place le jour du concours. Votre règlement doit nous parvenir au plus tard le '+limit+'. À défaut, votre place sera réattribuée.','','Sportivement,','AAPPMA Gundershoffen'];
+    sms.disabled=sms.hidden;
+    body.value=lines.join('\n');copy.disabled=false;mail.disabled=!usable;
+  };
+  date.oninput=refresh;refresh();
+  copy.onclick=async()=>{
+    try{await navigator.clipboard.writeText(body.value);msg.textContent='Message copié. Colle-le dans la conversation privée du destinataire.';}
+    catch{body.focus();body.select();msg.textContent='Texte sélectionné. Utilise la commande Copier.';}
+  };
+  if(channel==='sms')mail.hidden=true;
+  if(channel==='mail')sms.hidden=true;
+  sms.onclick=()=>{
+    msg.textContent='Vérifie le SMS et envoie-le depuis ton téléphone. Si nécessaire, copie le message.';
+    location.href='sms:'+mobile+(/iPhone|iPad|iPod/.test(navigator.userAgent)?'&':'?')+'body='+encodeURIComponent(body.value);
+  };
+  mail.onclick=async()=>{
+    if(!confirm('Envoyer cette relance à '+address+' ?'))return;
+    mail.disabled=true;date.disabled=true;msg.textContent='Envoi en cours…';
+    try{
+      const res=await adminCall('relancePaiement',{event,id:b.id,revision:b.revision,slot,mail:address,date:date.value});
+      msg.textContent='Relance transmise à Google. Réception non confirmée.';
+      ticket.reminders=[res.mailStatus,...(ticket.reminders||[])];
+    }catch(err){msg.textContent=err.message;}
+  };
+  dlg.querySelector('header button').onclick=()=>dlg.close();
+  dlg.onclose=()=>dlg.remove();document.body.append(dlg);dlg.showModal();
+}
+
 function messageButton(makeText,group=false){
  const btn=document.createElement('button');btn.type='button';btn.className='pre-copy';btn.textContent='Générer le message';
  btn.onclick=()=>{
@@ -1315,7 +1374,7 @@ function groupAdmin(box,event,bookings,reload){
   const pays=rs.flatMap(b=>b.payments||[]).filter(Boolean);
   for(const b of rs){
    const pay=pays.find(y=>y.items.some(x=>x.key===b.id+'_0'));
-   const line=document.createElement('p');line.textContent=name(b)+' · '+(b.manualStatus||b.directPayment?b.status+' · '+b.payment:pay?pay.payer+' · '+pay.ref+(pay.valid?' · validé':' · En attente de règlement'):b.reopened?'Bulletin rouvert · Vérifier la fiche':b.state==='draft'?'Bulletin à compléter':b.paymentPending?'En attente de règlement':'Bulletin reçu · Aucun règlement associé à ce jour');pane.append(line);
+   const line=document.createElement('p');line.textContent=name(b)+' · '+(b.missingPayment?'Préinscrit · Mode de règlement manquant':b.manualStatus||b.directPayment?b.status+' · '+b.payment:pay?pay.payer+' · '+pay.ref+(pay.valid?' · validé':' · En attente de règlement'):b.reopened?'Bulletin rouvert · Vérifier la fiche':b.state==='draft'?'Bulletin à compléter':b.paymentPending?'En attente de règlement · '+b.payment:'Bulletin reçu · Aucun règlement associé à ce jour');pane.append(line);
   }
   for(const pay of pays){
    const card=document.createElement('fieldset');pane.append(card);
@@ -1431,10 +1490,13 @@ function prebookPanel(frame, event, e) {
 
   function actions(cell, booking) {
     const state = booking.state || 'draft';
-    const ficheLabel=booking.status==='Annulée'?'Annulée':booking.manualStatus?booking.status:booking.reopened?'Bulletin rouvert · Vérifier le dépôt précédent':state==='validated'?'Inscription validée':booking.paymentPending?'En attente de règlement':state==='pending'&&booking.group?'Bulletin reçu · Aucun règlement associé à ce jour':'';
+    const ficheLabel=booking.missingPayment?'Préinscrit · Mode de règlement manquant':booking.status==='Annulée'?'Annulée':booking.manualStatus?booking.status:booking.reopened?'Bulletin rouvert · Vérifier le dépôt précédent':state==='validated'?'Inscription validée':booking.paymentPending?'En attente de règlement':state==='pending'&&booking.group?'Bulletin reçu · Aucun règlement associé à ce jour':'';
     const label = { draft: 'Bulletin à compléter', partial: 'Équipe en cours de saisie', pending: 'Bulletin complété · À valider', validated: 'Inscription validée' };
     const st = document.createElement('div'); st.style.fontWeight = 'bold'; st.textContent = ficheLabel||label[state]; if(state==='pending')st.style.color=booking.paymentPending?'#914407':'#15578b';cell.append(st);
 
+    if(!booking.missingPayment&&booking.payment&&booking.payment!=='Groupe'&&booking.payment!=='À préciser'){
+      const pay=document.createElement('div');pay.textContent='Paiement · '+booking.payment+(booking.cashMode?' · '+booking.cashMode:'');cell.append(pay);
+    }
     const details = document.createElement('details'); details.className = 'bulletin-details';
     const summary = document.createElement('summary'); summary.textContent = 'Voir la fiche'; details.append(summary);
 
@@ -1464,7 +1526,7 @@ function prebookPanel(frame, event, e) {
         '</div></fieldset>';
     }
     let mealsHtml = menu.length ? '<fieldset><legend>Repas supplémentaires</legend><p class="small" style="margin-bottom:8px">' + esc(mealNoteText(event, e)) + '</p>' + menu.map(([mName, mPrice], idx) => '<label class="meal"><span>' + esc(mName) + ' (' + euros(mPrice) + ')</span><input type="number" min="0" max="99" step="1" required name="meal' + idx + '" value="' + Number(quantities[idx] || 0) + '"></label>').join('') + '</fieldset>' : '';
-    const currentStatus = booking.paymentPending?'En attente de règlement':booking.status || 'À vérifier', currentPayment = booking.payment==='Groupe'?'À préciser':booking.payment || 'À préciser', currentCashMode = booking.cashMode || CASH_MODES[0];
+    const currentStatus = booking.missingPayment&&!booking.manualStatus?'Préinscrit':booking.paymentPending?'En attente de règlement':booking.status || 'À vérifier', currentPayment = booking.payment==='Groupe'?'À préciser':booking.payment || 'À préciser', currentCashMode = booking.cashMode || CASH_MODES[0];
 
     editForm.innerHTML = fieldsHtml + '<label>Fait à<input name="signedAt" maxlength="160" value="'+esc(String(booking.signedPlace||''))+'"></label><label>Tarif hors suppléments (€)<input name="base" required type="number" step="0.01" min="0" value="'+(baseCents/100).toFixed(2)+'"></label>' + mealsHtml +
       (booking.paymentLinked?'<p>Ce bordereau couvre une ou plusieurs inscriptions. Le statut de cette fiche est indépendant de la validation du bordereau. Corrigez le mode de paiement dans le groupe. Pour modifier un montant, annuler ou rouvrir le dossier, annulez d’abord la prise en charge du bordereau.</p>':booking.group?'<p>Choisissez un mode pour enregistrer un paiement individuel, ou laissez « À préciser » pour permettre le règlement par le groupe.</p>':'') +
@@ -1534,6 +1596,28 @@ function prebookPanel(frame, event, e) {
     };
     details.append(editForm);
     cell.append(details);
+    if(!['Confirmée','Annulée'].includes(booking.status)){
+      for(const ticket of booking.tickets){
+        const remind=document.createElement('button');remind.type='button';remind.className='pre-copy';
+        remind.textContent=booking.tickets.length>1?'Relancer '+ticket.name:'Relancer le pêcheur';
+        remind.textContent='Message à copier';remind.onclick=()=>ouvrirRelance(event,e,booking,ticket);cell.append(remind);
+        const person=booking.players[booking.tickets.indexOf(ticket)];
+        for(const [ch,available,title] of [['sms',person?.tel,'Relance SMS'],['mail',ticket.mail,'Relance par mail']]){
+          if(!available)continue;
+          const btn=document.createElement('button');btn.type='button';btn.className='pre-copy';btn.textContent=title+(booking.tickets.length>1?' · '+ticket.name:'');
+          btn.onclick=()=>ouvrirRelance(event,e,booking,ticket,ch);cell.append(btn);
+        }
+        const last=ticket.reminders?.[0];if(last){const log=document.createElement('div');log.textContent='Relance mail du '+new Date(last.date).toLocaleString('fr-FR')+' · '+last.status;cell.append(log);}
+      }
+      const release=document.createElement('button');release.type='button';release.className='secondary';
+      release.textContent='Libérer la place';details.append(release);
+      release.onclick=()=>{
+        if(booking.paymentLinked){alert('Cette inscription est liée au bordereau '+booking.reference+'. Vérifie le règlement du groupe avant de modifier la prise en charge.');return;}
+        if(!saveBtn.hidden){msg.textContent='Termine ou abandonne les modifications en cours avant de libérer la place.';return;}
+        if(!confirm('Préparer l’annulation de la fiche de '+booking.tickets.map(t=>t.name).join(' et ')+' ? Vérifie les règlements reçus avant de confirmer. La place sera libérée uniquement après enregistrement.'))return;
+        editing(true);form.status.value='Annulée';msg.textContent='Clique sur Enregistrer les modifications pour confirmer ou abandonne les modifications.';form.status.focus();
+      };
+    }
     if(booking.reopened&&!booking.canRestore&&!booking.manualStatus){
       const warn=document.createElement('p');warn.textContent='Aucun dépôt complet restaurable automatiquement. Vérifiez les données avant toute nouvelle saisie.';details.append(warn);
     }
@@ -1721,7 +1805,7 @@ function downloadRoster(event, bookings) {
   const rows = [['N°', 'Nom 1', 'Prénom 1', 'Téléphone 1', 'E-mail 1', 'Nom 2', 'Prénom 2', 'Téléphone 2', 'E-mail 2', 'Statut', 'Paiement', 'Modalité espèces', 'Référence paiement', 'Repas', 'Total (€)', 'Message', 'Payeur du groupe']];
   bookings.forEach((b, i) => {
     const a = b.players || [], status = { draft: 'Préinscrit', partial: 'Équipe en cours de saisie', pending: 'Bulletin reçu', validated: 'Inscription validée' };
-    rows.push([i + 1, ...[0, 1].flatMap(j => [a[j]?.nom, a[j]?.prenom, a[j]?.tel, a[j]?.mail]), b.paymentPending?'En attente de règlement':status[b.state], b.payment, b.cashMode, b.reference, b.meals, b.amount, b.note,b.payer]);
+    rows.push([i + 1, ...[0, 1].flatMap(j => [a[j]?.nom, a[j]?.prenom, a[j]?.tel, a[j]?.mail]), b.missingPayment?'Préinscrit':b.paymentPending?'En attente de règlement':status[b.state], b.payment, b.cashMode, b.reference, b.meals, b.amount, b.note,b.payer]);
   });
   const url = URL.createObjectURL(new Blob(['\uFEFF' + rows.map(r => r.map(quote).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
   const a = document.createElement('a'); a.href = url; a.download = 'Inscrits-' + event + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -1732,6 +1816,18 @@ async function importId(event, values) {
   return 'A27-' + Array.from(hash.slice(0, 8), v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
 }
 
+function limiteMars(event){return ['emmanchement','feeder'].includes(event);}
+function avisPaiement(event){
+  return 'Aucun paiement ne sera accepté sur place le jour du concours.'+(limiteMars(event)?' Votre règlement doit nous parvenir au plus tard le 14 mars 2027. À défaut, votre place sera réattribuée.':'');
+}
+function alertePaiement(form,event){
+  const cash=form.elements.payment.value==='Espèces';
+  const dlg=document.createElement('dialog');dlg.className='group-dialog';
+  dlg.setAttribute('aria-label','Règlement obligatoire');
+  dlg.innerHTML='<h2>'+(cash?'Précisez le dépôt des espèces':'Choisissez votre mode de règlement')+'</h2><p>Votre inscription reste au statut « Préinscrit » tant que vous n’avez pas renseigné le paiement et transmis le formulaire.</p><p>'+avisPaiement(event)+'</p><button type="button">Compléter le paiement</button>';
+  document.body.append(dlg);dlg.querySelector('button').onclick=()=>dlg.close();
+  dlg.onclose=()=>{dlg.remove();const target=cash?form.elements.cashMode:form.querySelector('[name=payment]');target.focus();target.scrollIntoView({block:'center'});};dlg.showModal();
+}
 function paymentFieldset(initialPayment = '', initialCashMode = '') {
   const isCash = initialPayment === 'Espèces';
   return '<fieldset id="paymentBox"><legend>Comment souhaitez-vous payer ?</legend>' +
@@ -1744,8 +1840,15 @@ function paymentFieldset(initialPayment = '', initialCashMode = '') {
     '</select></label><p class="no-onsite" style="margin:8px 0 0">Pas de paiement sur place.</p></div>' +
     '<p class="small" id="paymentHint" aria-live="polite"></p></fieldset>';
 }
-function bindPaymentBox(form) {
+function bindPaymentBox(form,event) {
   const box = form.querySelector('#paymentBox'); if (!box) return;
+  const warning=document.createElement('p');warning.className='warning';warning.textContent=avisPaiement(event);box.append(warning);
+  let warned=false;
+  form.addEventListener('invalid',ev=>{
+    if(form.elements.payment.value&&form.elements.cashMode.validity.valid)return;
+    ev.preventDefault();if(warned)return;warned=true;
+    setTimeout(()=>{warned=false;if(form.isConnected)alertePaiement(form,event);},0);
+  },true);
   const panel = box.querySelector('#cashModePanel'), sel = box.querySelector('select[name="cashMode"]'), hint = box.querySelector('#paymentHint');
   const sync = () => {
     const method = form.elements.payment?.value || '', cash = method === 'Espèces';
@@ -1818,13 +1921,13 @@ async function groupCheckout(box,ctx,data){
  try{
   const s=data||await personalCall({...ctx,action:'personalGroup'});
   if(!box.isConnected)return;
-  if(s.slip){showSlip(box,s.slip,ctx,s.covered.ref,s.mail);return;}
+  if(s.slip){showSlip(box,s.slip,ctx,s.covered.ref,s.mail);if(!s.covered.valid){const notice=document.createElement('p');notice.className='warning';notice.textContent=avisPaiement(ctx.event);box.prepend(notice);}return;}
   if(s.covered){
    box.textContent='Votre participation est prise en charge par '+s.covered.payer+' · '+s.covered.ref+' · '+(s.covered.valid?'Règlement validé':'En attente de règlement')+'. Aucun autre règlement à effectuer.';return;
   }
   const allReady=s.members.every(m=>m.ready&&!m.taken);
-  box.innerHTML='<h2>Bulletin enregistré · Règlement du groupe</h2><p>Si un autre pêcheur règle pour vous, vous pouvez fermer cette page. Votre bulletin est enregistré. Revenez avec votre code pour suivre le règlement.</p><form>'+
-   paymentFieldset()+'<fieldset><legend>Je règle</legend>'+
+  box.innerHTML='<h2>Bulletin enregistré · Règlement du groupe</h2><p>Si vous payez, sélectionnez les participants et confirmez le bordereau. Si un autre pêcheur paie pour vous, vérifiez que votre nom figure sur son bordereau. Ne payez pas deux fois.</p><form>'+
+   paymentFieldset(s.payment,s.cashMode)+'<fieldset><legend>Je règle</legend>'+
    '<label class="check"><input type="radio" name="scope" value="me" checked>Ma participation uniquement</label>'+
    '<label class="check"><input type="radio" name="scope" value="all" '+(allReady?'':'disabled')+'>La totalité des inscriptions du groupe</label>'+
    '<label class="check"><input type="radio" name="scope" value="some">Ma participation et celle des personnes cochées</label>'+
@@ -1832,7 +1935,7 @@ async function groupCheckout(box,ctx,data){
    s.members.map((m,i)=>'<label class="check"><input type="checkbox" data-index="'+i+'"><span>'+esc(m.name)+(m.key===s.me?' (moi)':'')+' · '+(m.taken?'Déjà pris en charge':!m.ready?'Bulletin à compléter':euros(m.amount)+(m.extras?' dont '+esc(m.extras):''))+'</span></label>').join('')+
    '<button type="button" class="secondary" data-refresh>Actualiser le groupe</button></fieldset><div class="summary"><span>Total à régler</span><strong></strong></div><button type="submit">Confirmer et obtenir le bordereau</button><p role="status"></p></form><a href="#">Retour à l’accueil</a>';
   const f=box.querySelector('form'),checks=[...f.querySelectorAll('[data-index]')],msg=f.querySelector('[role=status]'),btn=f.querySelector('[type=submit]');
-  bindPaymentBox(f);
+  bindPaymentBox(f,ctx.event);
   let keys,total;
   function update(){
    keys=[];total=0;
@@ -1845,7 +1948,7 @@ async function groupCheckout(box,ctx,data){
    });
    f.querySelector('.summary strong').textContent=euros(total);
   }
-  f.onchange=update;update();
+  f.onchange=update;update();if(!f.elements.payment.value)alertePaiement(f,ctx.event);
   f.querySelector('[data-refresh]').onclick=()=>groupCheckout(box,ctx);
   f.onsubmit=async ev=>{
    ev.preventDefault();update();
@@ -1865,7 +1968,7 @@ function personalForm(event, code, data, selection) {
     '<section class="panel"><h1>' + esc(e.title) + '</h1><p>' + esc(e.date) + ' · ' + esc(formatLabel(e)) + '</p><div id="personalRules"></div></section>' +
     '<form id="registration">' +
     people.map((_, i) => participant(i, people.length)).join('') +
-    (data.captain ? mealFields(event, e, menu, data.quantities) + '<div class="summary"><span>Total à régler</span><strong data-total></strong></div>' + (data.group?'<p>Après l’envoi du bulletin, choisissez qui vous souhaitez régler ou laissez un autre membre du groupe régler pour vous.</p>':paymentFieldset(data.payment || '', data.cashMode || '')) : '<p>Le premier pêcheur de l’équipe réserve les repas supplémentaires et choisit le paiement pour l’équipe.</p>') +
+    (data.captain ? mealFields(event, e, menu, data.quantities) + '<div class="summary"><span>Total à régler</span><strong data-total></strong></div>' + (data.group?'<p>Indiquez le mode de paiement prévu, même si un autre pêcheur règle pour vous. Le payeur pourra ensuite regrouper les participations sur un seul bordereau.</p>':'')+paymentFieldset(data.payment || '',data.cashMode || '') : '<p>Le premier pêcheur de l’équipe réserve les repas supplémentaires et choisit le paiement pour l’équipe.</p>') +
     people.map((p, i) => '<div class="accept-row"><label class="check"><input type="checkbox" name="accept' + i + '" required><span>' + (team ? 'Pêcheur ' + (i + 1) + ' (équipe) · ' : '') + 'J’accepte le règlement de ce concours.</span></label>' + quickRuleButton(e) + '</div>').join('') +
     signatureFields() + noteField() +
     '<button type="submit">Envoyer le bulletin</button><p role="status"></p></form><section id="result"></section>';
@@ -1893,7 +1996,7 @@ function personalForm(event, code, data, selection) {
       }
       mailOption(box,ctx,ref,players[0].mail);
     }
-    box.prepend(info);
+    if(phase!=='validated'){const warn=document.createElement('p');warn.className='warning';warn.textContent=avisPaiement(event);box.prepend(warn);}box.prepend(info);
   }
   if (data.state === 'validated' || data.state === 'pending') { receipt(data.state, data.payment, data.amount, data.reference, people, data.cashMode || ''); return; }
 
@@ -1903,13 +2006,13 @@ function personalForm(event, code, data, selection) {
   form.elements.signature.value = data.signature || '';
   const quantities = () => menu.map((_, i) => Number(form.elements['meal' + i].value));
   if (data.captain) {
-    bindPaymentBox(form);
+    bindPaymentBox(form,event);
     form.oninput = () => form.querySelector('[data-total]').textContent = euros(totalCents({ base: data.base ?? e.base, meals: menu }, quantities()));
     form.oninput();
   }
   form.onsubmit = async ev => {
     ev.preventDefault(); const button = form.querySelector('button[type="submit"]'); if (button.disabled) return;
-    const payMethod = data.captain && !data.group ? form.elements.payment.value : undefined;
+    const payMethod = data.captain ? form.elements.payment.value : undefined;
     const cashChoice = data.captain && payMethod === 'Espèces' ? form.elements.cashMode.value.trim() : '';
     if (data.captain && payMethod === 'Espèces' && !CASH_MODES.includes(cashChoice)) {
       form.querySelector('[role=status]').textContent = 'Précisez si les espèces sont déposées à un membre de l’AAPPMA ou dans la boîte aux lettres de l’AAPPMA.';
